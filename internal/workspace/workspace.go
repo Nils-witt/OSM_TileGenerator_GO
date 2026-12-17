@@ -14,6 +14,7 @@ import (
 //	image.png    source overlay image
 //	tiles/       generated {z}/{x}/{y}.png tile pyramid
 //	tiles.zip    zipped tile pyramid
+//	upload.json  progress of uploading tiles.zip, to resume it
 type Dir string
 
 // ConfigPath returns the path of config.json.
@@ -27,6 +28,10 @@ func (d Dir) TilesDir() string { return filepath.Join(string(d), "tiles") }
 
 // ZipPath returns the path of the zipped tile pyramid.
 func (d Dir) ZipPath() string { return filepath.Join(string(d), "tiles.zip") }
+
+// UploadStatePath returns the path of the file that records an unfinished
+// upload of tiles.zip, so that the next upload command resumes it.
+func (d Dir) UploadStatePath() string { return filepath.Join(string(d), "upload.json") }
 
 // ResetTiles deletes the tile pyramid, including tiles from earlier runs, and
 // leaves an empty tiles directory in its place. The project directory itself

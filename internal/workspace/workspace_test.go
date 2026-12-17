@@ -20,6 +20,7 @@ func TestDirPaths(t *testing.T) {
 		{"ImagePath", d.ImagePath(), "/proj/image.png"},
 		{"TilesDir", d.TilesDir(), "/proj/tiles"},
 		{"ZipPath", d.ZipPath(), "/proj/tiles.zip"},
+		{"UploadStatePath", d.UploadStatePath(), "/proj/upload.json"},
 	}
 	for _, tt := range tests {
 		if want := filepath.FromSlash(tt.want); tt.got != want {
