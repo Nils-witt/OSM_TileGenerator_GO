@@ -9,6 +9,22 @@ func approxEqual(a, b, eps float64) bool {
 	return math.Abs(a-b) <= eps
 }
 
+// TestMaxLatitude checks that MaxLatitude is exactly where the square tile
+// grid ends: the top edge (y = 0) at zoom 0, and the bottom edge mirrored.
+func TestMaxLatitude(t *testing.T) {
+	t.Parallel()
+
+	const epsilon = 1e-12
+
+	if _, y := Deg2Num(MaxLatitude, 0, 0); !approxEqual(y, 0, epsilon) {
+		t.Errorf("Deg2Num(MaxLatitude, 0, 0) y = %v, want 0", y)
+	}
+
+	if _, y := Deg2Num(-MaxLatitude, 0, 0); !approxEqual(y, 1, epsilon) {
+		t.Errorf("Deg2Num(-MaxLatitude, 0, 0) y = %v, want 1", y)
+	}
+}
+
 func TestDeg2Num(t *testing.T) {
 	t.Parallel()
 
