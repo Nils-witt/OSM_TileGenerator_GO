@@ -94,7 +94,7 @@ func (c *client) mapURL(parts ...string) string {
 		escaped = append(escaped, url.PathEscape(p))
 	}
 
-	return c.server.JoinPath(escaped...).String() //nolint:gosec // G125: every element is escaped above.
+	return strings.TrimRight(c.server.String(), "/") + "/" + strings.Join(escaped, "/")
 }
 
 func (c *client) uploadsURL(parts ...string) string {
