@@ -28,6 +28,10 @@ import (
 // osm_tile_offset = 20.
 const osmTileOffset = 20
 
+// MarkerCount is the number of markers a GenerateTiles needs: a projective
+// transform is fixed by exactly four point correspondences.
+const MarkerCount = 4
+
 // Marker correlates one pixel position in the (already rescaled) source image
 // with a map lat/lng, mirroring the "markers_scaled[i]" dict entries built in
 // main.py.
@@ -49,21 +53,21 @@ type GenerateTiles struct {
 	TilesPath      string
 	OverlayImgPath string
 	Zoom           int
-	Markers        [4]Marker
+	Markers        [MarkerCount]Marker
 	// Logger receives progress and diagnostic output; nil uses slog.Default().
 	Logger *slog.Logger
 
-	coordinates   [4][2]float64 // lat, lng
-	picturePoints [4][2]float64 // x, y in source image pixel space
+	coordinates   [MarkerCount][2]float64 // lat, lng
+	picturePoints [MarkerCount][2]float64 // x, y in source image pixel space
 
 	xMin, xMax, yMin, yMax int
-	mapImgOffsets          [4][2]int
+	mapImgOffsets          [MarkerCount][2]int
 }
 
 // NewGenerateTiles returns a generator that warps the image at overlayImgPath
 // onto the tile grid at zoom and writes tiles beneath tilesPath. Set Logger on
 // the result to capture progress.
-func NewGenerateTiles(tilesPath, overlayImgPath string, markers [4]Marker, zoom int) *GenerateTiles {
+func NewGenerateTiles(tilesPath, overlayImgPath string, markers [MarkerCount]Marker, zoom int) *GenerateTiles {
 	return &GenerateTiles{
 		TilesPath:      tilesPath,
 		OverlayImgPath: overlayImgPath,
@@ -99,7 +103,7 @@ func (g *GenerateTiles) createReferencePoints() {
 // osmTileOffset margin) around the 4 markers at the working zoom, and the
 // pixel offsets of each marker within the eventual warped canvas.
 func (g *GenerateTiles) prepareCoordinatesForWarp() {
-	var markerOsmTiles [4][2]float64
+	var markerOsmTiles [MarkerCount][2]float64
 
 	for i, coord := range g.coordinates {
 		x, y := slippy.Deg2Num(coord[0], coord[1], g.Zoom)
@@ -154,10 +158,11 @@ func (g *GenerateTiles) calculateTargetSize() (int, int) {
 }
 
 // homography returns the forward homography mapping source image pixels
-// (picturePoints) to warped canvas pixels (mapImgOffsets).
-func (g *GenerateTiles) homography() [3][3]float64 {
-	var srcPts, dstPts [4][2]float64
-	for i := range 4 {
+// (picturePoints) to warped canvas pixels (mapImgOffsets). It returns an error
+// wrapping geometry.ErrSingular if the markers are degenerate.
+func (g *GenerateTiles) homography() ([3][3]float64, error) {
+	var srcPts, dstPts [MarkerCount][2]float64
+	for i := range MarkerCount {
 		srcPts[i] = g.picturePoints[i]
 		dstPts[i] = [2]float64{float64(g.mapImgOffsets[i][0]), float64(g.mapImgOffsets[i][1])}
 	}
@@ -264,12 +269,12 @@ func (g *GenerateTiles) renderTile(w *geometry.Warper, tx, ty int) (bool, error)
 
 	x, y := tx+g.xMin, ty+g.yMin
 	if err := os.MkdirAll(tilestore.TileDirPath(g.TilesPath, g.Zoom, x), 0o755); err != nil {
-		return false, fmt.Errorf("renderTile: creating column %d: %w", x, err)
+		return false, fmt.Errorf("creating tile column %d: %w", x, err)
 	}
 
 	path := tilestore.TilePath(g.TilesPath, g.Zoom, x, y)
 	if err := imaging.SavePNG(path, tile); err != nil {
-		return false, fmt.Errorf("renderTile: saving tile %s: %w", path, err)
+		return false, fmt.Errorf("saving tile %s: %w", path, err)
 	}
 
 	return true, nil
@@ -287,17 +292,27 @@ func (g *GenerateTiles) Run(ctx context.Context) error {
 	// next lower zoom level finds (and walks) an empty level, not a missing one.
 	zoomDir := filepath.Join(g.TilesPath, strconv.Itoa(g.Zoom))
 	if err := os.MkdirAll(zoomDir, 0o755); err != nil {
-		return fmt.Errorf("Run: creating zoom directory: %w", err)
+		return fmt.Errorf("creating zoom directory: %w", err)
 	}
 
 	src, err := imaging.LoadNRGBA(g.OverlayImgPath)
 	if err != nil {
-		return fmt.Errorf("Run: loading overlay image: %w", err)
+		return fmt.Errorf("loading overlay image: %w", err)
 	}
 
-	n, err := g.renderTiles(ctx, geometry.NewWarper(src, g.homography()))
+	h, err := g.homography()
 	if err != nil {
-		return fmt.Errorf("Run: rendering tiles: %w", err)
+		return fmt.Errorf("mapping markers: %w", err)
+	}
+
+	w, err := geometry.NewWarper(src, h)
+	if err != nil {
+		return fmt.Errorf("mapping markers: %w", err)
+	}
+
+	n, err := g.renderTiles(ctx, w)
+	if err != nil {
+		return fmt.Errorf("rendering tiles: %w", err)
 	}
 
 	g.logger().Info("generated tiles", "zoom", g.Zoom, "tiles", n)

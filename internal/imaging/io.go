@@ -87,12 +87,6 @@ func SavePNG(path string, img image.Image) (err error) {
 	return w.Flush()
 }
 
-// FileExists reports whether a file exists at path.
-func FileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
 // Dimensions returns the pixel width and height of the image at path without
 // decoding its full pixel data.
 func Dimensions(path string) (int, int, error) {

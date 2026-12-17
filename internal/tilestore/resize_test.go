@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -14,6 +15,23 @@ import (
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/imaging"
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/slippy"
 )
+
+// fileExists reports whether anything exists at path, failing the test on
+// errors other than not-exist.
+func fileExists(tb testing.TB, path string) bool {
+	tb.Helper()
+
+	_, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+
+	if err != nil {
+		tb.Fatalf("stat %s: %v", path, err)
+	}
+
+	return true
+}
 
 func solidTile(r, g, b, a uint8) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, imaging.TileSize, imaging.TileSize))
@@ -59,7 +77,7 @@ func TestResize(t *testing.T) {
 		parentX, parentY := int(px), int(py)
 
 		parentPath := TilePath(base, parentZoom, parentX, parentY)
-		if !imaging.FileExists(parentPath) {
+		if !fileExists(t, parentPath) {
 			t.Fatalf("Resize() did not create expected parent tile at %s", parentPath)
 		}
 
@@ -209,7 +227,7 @@ func TestResizeCancelled(t *testing.T) {
 		t.Fatalf("Resize() error = %v, want context.Canceled", err)
 	}
 
-	if p := TilePath(base, childZoom-1, childX/2, childY/2); imaging.FileExists(p) {
+	if p := TilePath(base, childZoom-1, childX/2, childY/2); fileExists(t, p) {
 		t.Errorf("expected no parent tile at %s", p)
 	}
 }

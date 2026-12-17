@@ -94,7 +94,7 @@ func buildParent(tilePath string, targetZoom int, parent Coord, children []Coord
 
 		childImg, err := imaging.LoadNRGBA(childPath)
 		if err != nil {
-			return fmt.Errorf("Resize: loading child tile %s: %w", childPath, err)
+			return fmt.Errorf("loading child tile %s: %w", childPath, err)
 		}
 
 		imaging.Blit(canvas, childImg, (child.X%2)*imaging.TileSize, (child.Y%2)*imaging.TileSize)
@@ -104,7 +104,7 @@ func buildParent(tilePath string, targetZoom int, parent Coord, children []Coord
 
 	resized := imaging.Scale(canvas, imaging.TileSize, imaging.TileSize)
 	if err := imaging.SavePNG(path, resized); err != nil {
-		return fmt.Errorf("Resize: saving downsampled tile %s: %w", path, err)
+		return fmt.Errorf("saving downsampled tile %s: %w", path, err)
 	}
 
 	return nil

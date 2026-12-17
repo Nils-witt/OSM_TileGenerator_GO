@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -16,8 +17,8 @@ import (
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/tilestore"
 )
 
-func testMarkers() [4]Marker {
-	return [4]Marker{
+func testMarkers() [MarkerCount]Marker {
+	return [MarkerCount]Marker{
 		{OverlayX: 10, OverlayY: 20, MapLat: 51.50, MapLng: -0.14},
 		{OverlayX: 90, OverlayY: 20, MapLat: 51.51, MapLng: -0.10},
 		{OverlayX: 90, OverlayY: 80, MapLat: 51.48, MapLng: -0.10},
@@ -65,7 +66,7 @@ func TestGenerateTiles_prepareCoordinatesForWarp(t *testing.T) {
 	g.createReferencePoints()
 	g.prepareCoordinatesForWarp()
 
-	var osmTiles [4][2]float64
+	var osmTiles [MarkerCount][2]float64
 
 	xTiles := make([]int, 4)
 	yTiles := make([]int, 4)
@@ -121,7 +122,11 @@ func TestGenerateTiles_homography(t *testing.T) {
 	t.Parallel()
 
 	g := squareGenerator(t.TempDir(), 1, 50, 200)
-	h := g.homography()
+
+	h, err := g.homography()
+	if err != nil {
+		t.Fatalf("homography() error = %v", err)
+	}
 
 	for i, p := range g.picturePoints {
 		x, y := p[0], p[1]
@@ -140,14 +145,43 @@ func TestGenerateTiles_homography(t *testing.T) {
 // source image maps onto the canvas square spanning [from, to] on both axes.
 func squareGenerator(tilesPath string, tiles, from, to int) *GenerateTiles {
 	g := &GenerateTiles{TilesPath: tilesPath, Zoom: 9, xMin: 100, xMax: 100 + tiles, yMin: 200, yMax: 200 + tiles}
-	g.picturePoints = [4][2]float64{{0, 0}, {3, 0}, {3, 3}, {0, 3}}
-	g.mapImgOffsets = [4][2]int{{from, from}, {to, from}, {to, to}, {from, to}}
+	g.picturePoints = [MarkerCount][2]float64{{0, 0}, {3, 0}, {3, 3}, {0, 3}}
+	g.mapImgOffsets = [MarkerCount][2]int{{from, from}, {to, from}, {to, to}, {from, to}}
 
 	return g
 }
 
-func squareWarper(g *GenerateTiles) *geometry.Warper {
-	return geometry.NewWarper(solidNRGBA(4, 4, 200, 50, 50, 255), g.homography())
+func squareWarper(tb testing.TB, g *GenerateTiles) *geometry.Warper {
+	tb.Helper()
+
+	h, err := g.homography()
+	if err != nil {
+		tb.Fatalf("homography() error = %v", err)
+	}
+
+	w, err := geometry.NewWarper(solidNRGBA(4, 4, 200, 50, 50, 255), h)
+	if err != nil {
+		tb.Fatalf("NewWarper() error = %v", err)
+	}
+
+	return w
+}
+
+// fileExists reports whether anything exists at path, failing the test on
+// errors other than not-exist.
+func fileExists(tb testing.TB, path string) bool {
+	tb.Helper()
+
+	_, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+
+	if err != nil {
+		tb.Fatalf("stat %s: %v", path, err)
+	}
+
+	return true
 }
 
 func TestGenerateTiles_tileRange(t *testing.T) {
@@ -171,7 +205,7 @@ func TestGenerateTiles_tileRange(t *testing.T) {
 			t.Parallel()
 
 			g := squareGenerator(t.TempDir(), tt.tiles, tt.from, tt.to)
-			if got := g.tileRange(squareWarper(g)); got != tt.want {
+			if got := g.tileRange(squareWarper(t, g)); got != tt.want {
 				t.Errorf("tileRange() = %v, want %v", got, tt.want)
 			}
 		})
@@ -189,7 +223,7 @@ func TestGenerateTiles_renderTiles(t *testing.T) {
 		// 2x2 canvas; the overlay lies entirely in the bottom-right tile.
 		g := squareGenerator(tilesPath, 2, ts+40, ts+200)
 
-		n, err := g.renderTiles(t.Context(), squareWarper(g))
+		n, err := g.renderTiles(t.Context(), squareWarper(t, g))
 		if err != nil {
 			t.Fatalf("renderTiles() error = %v", err)
 		}
@@ -198,12 +232,12 @@ func TestGenerateTiles_renderTiles(t *testing.T) {
 			t.Errorf("renderTiles() wrote %d tiles, want 1", n)
 		}
 
-		if p := tilestore.TilePath(tilesPath, 9, 101, 201); !imaging.FileExists(p) {
+		if p := tilestore.TilePath(tilesPath, 9, 101, 201); !fileExists(t, p) {
 			t.Errorf("expected tile at %s to exist", p)
 		}
 
 		// Column 100 holds only transparent tiles, so it must not be created.
-		if p := tilestore.TileDirPath(tilesPath, 9, 100); imaging.FileExists(p) {
+		if p := tilestore.TileDirPath(tilesPath, 9, 100); fileExists(t, p) {
 			t.Errorf("expected no column directory at %s", p)
 		}
 	})
@@ -220,7 +254,7 @@ func TestGenerateTiles_renderTiles(t *testing.T) {
 
 		g := squareGenerator(tilesPath, 2, 40, 2*imaging.TileSize-40)
 
-		if _, err := g.renderTiles(t.Context(), squareWarper(g)); err == nil {
+		if _, err := g.renderTiles(t.Context(), squareWarper(t, g)); err == nil {
 			t.Error("renderTiles() error = nil, want error when tiles cannot be saved")
 		}
 	})
@@ -234,7 +268,7 @@ func TestGenerateTiles_renderTiles(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		n, err := g.renderTiles(ctx, squareWarper(g))
+		n, err := g.renderTiles(ctx, squareWarper(t, g))
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("renderTiles() error = %v, want context.Canceled", err)
 		}
@@ -243,7 +277,7 @@ func TestGenerateTiles_renderTiles(t *testing.T) {
 			t.Errorf("renderTiles() wrote %d tiles, want 0", n)
 		}
 
-		if p := tilestore.TilePath(tilesPath, 9, 101, 201); imaging.FileExists(p) {
+		if p := tilestore.TilePath(tilesPath, 9, 101, 201); fileExists(t, p) {
 			t.Errorf("expected no tile at %s", p)
 		}
 	})
@@ -297,6 +331,20 @@ func TestGenerateTiles_Run(t *testing.T) {
 
 		if len(tiles) != 0 {
 			t.Errorf("Run() wrote %d tiles, want 0", len(tiles))
+		}
+	})
+
+	t.Run("fails when the markers are degenerate", func(t *testing.T) {
+		t.Parallel()
+
+		markers := testMarkers()
+		for i := range markers {
+			markers[i] = markers[0]
+		}
+
+		err := NewGenerateTiles(t.TempDir(), newSource(t, 10), markers, 15).Run(t.Context())
+		if !errors.Is(err, geometry.ErrSingular) {
+			t.Errorf("Run() error = %v, want geometry.ErrSingular", err)
 		}
 	})
 

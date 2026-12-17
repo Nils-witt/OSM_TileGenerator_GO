@@ -27,21 +27,21 @@ const tempSuffix = ".tmp"
 func Zip(ctx context.Context, tilePath, destPath string) (err error) {
 	root, err := os.OpenRoot(tilePath)
 	if err != nil {
-		return fmt.Errorf("Zip: opening %s: %w", tilePath, err)
+		return fmt.Errorf("opening %s: %w", tilePath, err)
 	}
 	defer func() { _ = root.Close() }() // read-only: a close error cannot lose data
 
 	tmpPath := destPath + tempSuffix
 	if err := writeZip(ctx, root, tmpPath); err != nil {
 		if rerr := os.Remove(tmpPath); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
-			err = errors.Join(err, fmt.Errorf("Zip: removing %s: %w", tmpPath, rerr))
+			err = errors.Join(err, fmt.Errorf("removing %s: %w", tmpPath, rerr))
 		}
 
 		return err
 	}
 
 	if err := os.Rename(tmpPath, destPath); err != nil {
-		return fmt.Errorf("Zip: replacing %s: %w", destPath, err)
+		return fmt.Errorf("replacing %s: %w", destPath, err)
 	}
 
 	return nil
@@ -53,18 +53,18 @@ func Zip(ctx context.Context, tilePath, destPath string) (err error) {
 func writeZip(ctx context.Context, root *os.Root, path string) (err error) {
 	zipFile, err := os.Create(path)
 	if err != nil {
-		return fmt.Errorf("Zip: creating %s: %w", path, err)
+		return fmt.Errorf("creating %s: %w", path, err)
 	}
 	defer func() {
 		if cerr := zipFile.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("Zip: closing %s: %w", path, cerr)
+			err = fmt.Errorf("closing %s: %w", path, cerr)
 		}
 	}()
 
 	zw := zip.NewWriter(zipFile)
 	defer func() {
 		if cerr := zw.Close(); cerr != nil && err == nil {
-			err = fmt.Errorf("Zip: finalizing %s: %w", path, cerr)
+			err = fmt.Errorf("finalizing %s: %w", path, cerr)
 		}
 	}()
 
@@ -91,7 +91,7 @@ func writeZip(ctx context.Context, root *os.Root, path string) (err error) {
 func addZipEntry(zw *zip.Writer, root *os.Root, name string) error {
 	file, err := root.Open(name)
 	if err != nil {
-		return fmt.Errorf("Zip: opening %s: %w", name, err)
+		return fmt.Errorf("opening %s: %w", name, err)
 	}
 	defer func() { _ = file.Close() }() // read-only: a close error cannot lose data
 
@@ -102,11 +102,11 @@ func addZipEntry(zw *zip.Writer, root *os.Root, name string) error {
 
 	writer, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: method})
 	if err != nil {
-		return fmt.Errorf("Zip: creating zip entry %s: %w", name, err)
+		return fmt.Errorf("creating zip entry %s: %w", name, err)
 	}
 
 	if _, err := io.Copy(writer, file); err != nil {
-		return fmt.Errorf("Zip: writing %s: %w", name, err)
+		return fmt.Errorf("writing %s: %w", name, err)
 	}
 
 	return nil

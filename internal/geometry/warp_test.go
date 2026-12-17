@@ -2,6 +2,7 @@ package geometry
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"math"
 	"testing"
@@ -23,7 +24,45 @@ func newTestNRGBA(w, h int, fill func(x, y int) [4]uint8) *image.NRGBA {
 	return img
 }
 
-func TestWarpPerspective(t *testing.T) {
+// mustWarper is NewWarper for a homography known to be invertible.
+func mustWarper(tb testing.TB, src *image.NRGBA, h [3][3]float64) *Warper {
+	tb.Helper()
+
+	w, err := NewWarper(src, h)
+	if err != nil {
+		tb.Fatalf("mustWarper(t, ) error = %v", err)
+	}
+
+	return w
+}
+
+// warpPerspective rasterizes src into a fresh targetW x targetH canvas through
+// the forward homography h.
+func warpPerspective(tb testing.TB, src *image.NRGBA, h [3][3]float64, targetW, targetH int) *image.NRGBA {
+	tb.Helper()
+
+	dst := image.NewNRGBA(image.Rect(0, 0, targetW, targetH))
+	mustWarper(tb, src, h).Render(dst, 0, 0)
+
+	return dst
+}
+
+func TestNewWarper(t *testing.T) {
+	t.Parallel()
+
+	singular := [3][3]float64{{1, 2, 3}, {2, 4, 6}, {1, 1, 1}}
+
+	w, err := NewWarper(gradientNRGBA(4, 4), singular)
+	if !errors.Is(err, ErrSingular) {
+		t.Errorf("NewWarper() error = %v, want ErrSingular", err)
+	}
+
+	if w != nil {
+		t.Errorf("NewWarper() = %v, want nil on error", w)
+	}
+}
+
+func TestWarper_RenderCanvas(t *testing.T) {
 	t.Parallel()
 
 	t.Run("identity homography reproduces interior pixels", func(t *testing.T) {
@@ -34,7 +73,7 @@ func TestWarpPerspective(t *testing.T) {
 		})
 		identity := [3][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 
-		dst := WarpPerspective(src, identity, 4, 4)
+		dst := warpPerspective(t, src, identity, 4, 4)
 
 		// Bilinear sampling needs the neighbor one pixel to the right/below in
 		// bounds, so only the interior (excluding the last row/column) can be
@@ -73,7 +112,7 @@ func TestWarpPerspective(t *testing.T) {
 		// Forward mapping dst = src + (2, 1): h maps (x,y,1) -> (x+2, y+1, 1).
 		translate := [3][3]float64{{1, 0, 2}, {0, 1, 1}, {0, 0, 1}}
 
-		dst := WarpPerspective(src, translate, 5, 5)
+		dst := warpPerspective(t, src, translate, 5, 5)
 
 		// Destination pixel (2,1) samples source (0,0), which is a full 2x2
 		// neighborhood away from src's own bounds edge, so it should be
@@ -98,10 +137,12 @@ func TestWarpPerspective(t *testing.T) {
 	})
 }
 
-// referenceWarp is the original whole-canvas WarpPerspective loop, kept as an
-// oracle that the tiled Warper.Render must reproduce byte for byte.
-func referenceWarp(src *image.NRGBA, h [3][3]float64, targetW, targetH int) *image.NRGBA {
-	hInv := invert3x3(h)
+// referenceWarp is the original whole-canvas warp loop, kept as an oracle
+// that the tiled Warper.Render must reproduce byte for byte.
+func referenceWarp(tb testing.TB, src *image.NRGBA, h [3][3]float64, targetW, targetH int) *image.NRGBA {
+	tb.Helper()
+
+	hInv := mustInvert(tb, h)
 	dst := image.NewNRGBA(image.Rect(0, 0, targetW, targetH))
 
 	for dy := range targetH {
@@ -139,8 +180,10 @@ func gradientNRGBA(w, h int) *image.NRGBA {
 
 // testHomography maps a 64x48 source onto a skewed, perspective-distorted quad
 // inside a 300x250 canvas.
-func testHomography() [3][3]float64 {
-	return SolveHomography(
+func testHomography(tb testing.TB) [3][3]float64 {
+	tb.Helper()
+
+	return mustSolve(tb,
 		[4][2]float64{{0, 0}, {63, 0}, {63, 47}, {0, 47}},
 		[4][2]float64{{40.3, 30.7}, {250.1, 55.2}, {230.8, 210.4}, {20.5, 190.9}},
 	)
@@ -155,9 +198,9 @@ func TestWarper_Render(t *testing.T) {
 	)
 
 	src := gradientNRGBA(64, 48)
-	h := testHomography()
-	want := referenceWarp(src, h, canvasW, canvasH)
-	w := NewWarper(src, h)
+	h := testHomography(t)
+	want := referenceWarp(t, src, h, canvasW, canvasH)
+	w := mustWarper(t, src, h)
 
 	t.Run("tiles reassemble into the reference canvas", func(t *testing.T) {
 		t.Parallel()
@@ -207,10 +250,10 @@ func TestWarper_Footprint(t *testing.T) {
 
 		const canvasW, canvasH = 300, 250
 
-		h := testHomography()
-		canvas := referenceWarp(gradientNRGBA(64, 48), h, canvasW, canvasH)
+		h := testHomography(t)
+		canvas := referenceWarp(t, gradientNRGBA(64, 48), h, canvasW, canvasH)
 
-		fp, ok := NewWarper(gradientNRGBA(64, 48), h).Footprint()
+		fp, ok := mustWarper(t, gradientNRGBA(64, 48), h).Footprint()
 		if !ok {
 			t.Fatal("Footprint() ok = false, want true for a well-behaved homography")
 		}
@@ -234,7 +277,7 @@ func TestWarper_Footprint(t *testing.T) {
 
 		identity := [3][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 
-		fp, ok := NewWarper(gradientNRGBA(1, 5), identity).Footprint()
+		fp, ok := mustWarper(t, gradientNRGBA(1, 5), identity).Footprint()
 		if !ok || !fp.Empty() {
 			t.Errorf("Footprint() = %v, %v, want an empty rectangle, true", fp, ok)
 		}
@@ -246,7 +289,7 @@ func TestWarper_Footprint(t *testing.T) {
 		// The denominator x - 10 changes sign across the 20px-wide source.
 		h := [3][3]float64{{1, 0, 0}, {0, 1, 0}, {1, 0, -10}}
 
-		if _, ok := NewWarper(gradientNRGBA(20, 20), h).Footprint(); ok {
+		if _, ok := mustWarper(t, gradientNRGBA(20, 20), h).Footprint(); ok {
 			t.Error("Footprint() ok = true, want false when the denominator changes sign")
 		}
 	})
@@ -256,7 +299,7 @@ func TestWarper_Footprint(t *testing.T) {
 
 		h := [3][3]float64{{math.MaxFloat32, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 
-		if _, ok := NewWarper(gradientNRGBA(20, 20), h).Footprint(); ok {
+		if _, ok := mustWarper(t, gradientNRGBA(20, 20), h).Footprint(); ok {
 			t.Error("Footprint() ok = true, want false when corners overflow int range")
 		}
 	})
@@ -323,11 +366,11 @@ func TestBilinearSample(t *testing.T) {
 
 func BenchmarkWarper_Render(b *testing.B) {
 	src := gradientNRGBA(2000, 1600)
-	h := SolveHomography(
+	h := mustSolve(b,
 		[4][2]float64{{0, 0}, {1999, 0}, {1999, 1599}, {0, 1599}},
 		[4][2]float64{{10, 20}, {1000, 60}, {980, 900}, {0, 870}},
 	)
-	w := NewWarper(src, h)
+	w := mustWarper(b, src, h)
 	tile := image.NewNRGBA(image.Rect(0, 0, 256, 256))
 
 	for b.Loop() {

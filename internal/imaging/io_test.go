@@ -110,25 +110,6 @@ func TestLoadNRGBAMissingFile(t *testing.T) {
 	}
 }
 
-func TestFileExists(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-
-	path := filepath.Join(dir, "present.txt")
-	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
-		t.Fatalf("writing fixture file: %v", err)
-	}
-
-	if !FileExists(path) {
-		t.Error("FileExists() = false, want true for a file that exists")
-	}
-
-	if FileExists(filepath.Join(dir, "missing.txt")) {
-		t.Error("FileExists() = true, want false for a file that does not exist")
-	}
-}
-
 func TestDimensions(t *testing.T) {
 	t.Parallel()
 

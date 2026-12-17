@@ -208,7 +208,7 @@ func TestScaleMarkers(t *testing.T) {
 	// Markers were placed on a 100x100 display of a 400x200 source image.
 	got := scaleMarkers(coords, config.ImgScale{Width: 100, Height: 100}, 400, 200)
 
-	want := [markerCount]generator.Marker{
+	want := [generator.MarkerCount]generator.Marker{
 		{OverlayX: 0, OverlayY: 0, MapLat: 51.510, MapLng: -0.130},
 		{OverlayX: 400, OverlayY: 0, MapLat: 51.510, MapLng: -0.120},
 		{OverlayX: 400, OverlayY: 200, MapLat: 51.500, MapLng: -0.120},
