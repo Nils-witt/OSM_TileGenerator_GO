@@ -4,6 +4,11 @@ package slippy
 
 import "math"
 
+// MaxLatitude is the largest absolute latitude, in degrees, that Web Mercator
+// (and so the OSM tile grid) can represent: the tile grid is square, so it
+// ends where y reaches the top and bottom edge, at atan(sinh(π)).
+const MaxLatitude = 85.0511287798066
+
 // Deg2Num converts latitude/longitude to fractional OSM tile numbers at a given zoom level.
 // Credits: https://wiki.openstreetmap.org/wiki/Slippy_map_tilenames#Go
 func Deg2Num(latDeg, lonDeg float64, zoom int) (float64, float64) {

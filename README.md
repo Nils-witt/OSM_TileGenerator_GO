@@ -67,18 +67,28 @@ The config directory must contain:
 {
   "img_scale": { "width": 1024, "height": 768 },
   "coordinates": [
-    { "img": { "x": 0, "y": 0 }, "map": { "latitude": 0.0, "longitude": 0.0 } },
-    { "img": { "x": 1024, "y": 0 }, "map": { "latitude": 0.0, "longitude": 0.0 } },
-    { "img": { "x": 1024, "y": 768 }, "map": { "latitude": 0.0, "longitude": 0.0 } },
-    { "img": { "x": 0, "y": 768 }, "map": { "latitude": 0.0, "longitude": 0.0 } }
+    { "img": { "x": 0, "y": 0 }, "map": { "latitude": 51.510, "longitude": -0.130 } },
+    { "img": { "x": 1024, "y": 0 }, "map": { "latitude": 51.510, "longitude": -0.120 } },
+    { "img": { "x": 1024, "y": 768 }, "map": { "latitude": 51.500, "longitude": -0.120 } },
+    { "img": { "x": 0, "y": 768 }, "map": { "latitude": 51.500, "longitude": -0.130 } }
   ]
 }
 ```
 
 `img_scale` should match the displayed pixel size of the image when the
 control points were picked (e.g. in a web UI), so pixel coordinates can be
-rescaled to the source image's true dimensions. Exactly four coordinate
-pairs are required.
+rescaled to the source image's true dimensions.
+
+At least four coordinate pairs are required; only the first four are used.
+`generate` checks the config before writing anything and exits with status 1,
+listing every problem it found, if:
+
+- `img_scale.width` or `img_scale.height` is missing, zero or negative;
+- there are fewer than four coordinate pairs;
+- a latitude is outside ±85.0511° (the limit of the OSM tile grid) or a
+  longitude outside ±180°;
+- two of the four control points share the same image position or the same
+  map position, or three of them lie on one line (in the image or on the map).
 
 ### Output
 

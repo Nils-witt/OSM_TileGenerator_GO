@@ -2,9 +2,10 @@ package pipeline
 
 import (
 	"archive/zip"
-	"bytes"
 	"encoding/json"
+	"errors"
 	"image"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -32,16 +33,21 @@ func testCoordinates() []config.CoordinatePair {
 	}
 }
 
-// newProject writes config.json and a fully opaque image.png into a fresh
-// project directory.
-func newProject(t *testing.T, coords []config.CoordinatePair, imgSize int) workspace.Dir {
+// testProject returns a valid project config using testCoordinates on a
+// 100x100 display image.
+func testProject() config.Project {
+	return config.Project{
+		ImgScale:    config.ImgScale{Width: 100, Height: 100},
+		Coordinates: testCoordinates(),
+	}
+}
+
+// newProject writes cfg as config.json and a fully opaque image.png into a
+// fresh project directory.
+func newProject(t *testing.T, cfg config.Project, imgSize int) workspace.Dir {
 	t.Helper()
 
 	dir := workspace.Dir(t.TempDir())
-	cfg := config.Project{
-		ImgScale:    config.ImgScale{Width: 100, Height: 100},
-		Coordinates: coords,
-	}
 
 	data, err := json.Marshal(cfg)
 	if err != nil {
@@ -93,7 +99,7 @@ func TestRun(t *testing.T) {
 	t.Run("generates every zoom level and a zip archive", func(t *testing.T) {
 		t.Parallel()
 
-		dir := newProject(t, testCoordinates(), 200)
+		dir := newProject(t, testProject(), 200)
 
 		if err := Run(Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger}); err != nil {
 			t.Fatalf("Run() error = %v", err)
@@ -121,26 +127,50 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("skips generation when fewer than four coordinates", func(t *testing.T) {
-		t.Parallel()
-		dir := newProject(t, testCoordinates()[:3], 200)
+	invalid := []struct {
+		name    string
+		modify  func(cfg *config.Project)
+		wantErr string
+	}{
+		{
+			name:    "fewer than four coordinates",
+			modify:  func(cfg *config.Project) { cfg.Coordinates = cfg.Coordinates[:3] },
+			wantErr: "need at least 4 pairs, got 3",
+		},
+		{
+			name:    "missing img_scale",
+			modify:  func(cfg *config.Project) { cfg.ImgScale = config.ImgScale{} },
+			wantErr: "img_scale.width must be a positive number",
+		},
+	}
 
-		var logs bytes.Buffer
+	for _, tt := range invalid {
+		t.Run("rejects config with "+tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		logger := slog.New(slog.NewTextHandler(&logs, nil))
+			cfg := testProject()
+			tt.modify(&cfg)
+			dir := newProject(t, cfg, 200)
 
-		if err := Run(Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: logger}); err != nil {
-			t.Fatalf("Run() error = %v, want nil", err)
-		}
+			err := Run(Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger})
+			if !errors.Is(err, config.ErrInvalid) {
+				t.Fatalf("Run() error = %v, want one wrapping config.ErrInvalid", err)
+			}
 
-		if want := "level=WARN msg=\"not enough coordinates, skipping tile generation\" have=3 need=4"; !strings.Contains(logs.String(), want) {
-			t.Errorf("logs = %q, want them to contain %q", logs.String(), want)
-		}
+			for _, want := range []string{dir.ConfigPath(), tt.wantErr} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("Run() error = %q, want it to contain %q", err, want)
+				}
+			}
 
-		if _, err := os.Stat(dir.ZipPath()); !os.IsNotExist(err) {
-			t.Errorf("Stat(tiles.zip) error = %v, want not-exist", err)
-		}
-	})
+			// Validation runs before anything is written.
+			for _, path := range []string{dir.TilesDir(), dir.ZipPath()} {
+				if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("Stat(%s) error = %v, want not-exist", path, err)
+				}
+			}
+		})
+	}
 
 	t.Run("fails without config.json", func(t *testing.T) {
 		t.Parallel()

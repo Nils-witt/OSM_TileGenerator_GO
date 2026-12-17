@@ -14,8 +14,9 @@ import (
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/workspace"
 )
 
-// markerCount is the number of image/map coordinate pairs the homography needs.
-const markerCount = 4
+// markerCount is the number of image/map coordinate pairs the homography
+// uses; config.Validate guarantees at least this many.
+const markerCount = config.RequiredCoordinates
 
 // Options configures a pipeline run.
 type Options struct {
@@ -31,9 +32,9 @@ type Options struct {
 	Logger *slog.Logger
 }
 
-// Run generates the tile pyramid and tiles.zip for opts.Dir. A config with
-// fewer than four coordinate pairs is logged as a warning and skipped without
-// error.
+// Run generates the tile pyramid and tiles.zip for opts.Dir. It fails before
+// writing anything if config.json does not pass config.Project.Validate; that
+// error wraps config.ErrInvalid.
 func Run(opts Options) error {
 	logger := opts.Logger
 	if logger == nil {
@@ -54,6 +55,10 @@ func Run(opts Options) error {
 		"img_scale_height", cfg.ImgScale.Height,
 		"coordinates", len(cfg.Coordinates))
 
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("%s: %w", opts.Dir.ConfigPath(), err)
+	}
+
 	if err := opts.Dir.Create(); err != nil {
 		return fmt.Errorf("creating directories: %w", err)
 	}
@@ -61,14 +66,6 @@ func Run(opts Options) error {
 	imgWidth, imgHeight, err := imaging.Dimensions(opts.Dir.ImagePath())
 	if err != nil {
 		return fmt.Errorf("reading image.png dimensions: %w", err)
-	}
-
-	if len(cfg.Coordinates) < markerCount {
-		logger.Warn("not enough coordinates, skipping tile generation",
-			"have", len(cfg.Coordinates),
-			"need", markerCount)
-
-		return nil
 	}
 
 	markers := scaleMarkers(cfg.Coordinates, cfg.ImgScale, imgWidth, imgHeight)
@@ -108,7 +105,8 @@ func Run(opts Options) error {
 
 // scaleMarkers converts the first four coordinate pairs from the displayed
 // image size the markers were placed on (scale) to the source image's real
-// pixel size. coords must hold at least markerCount entries.
+// pixel size. coords must hold at least markerCount entries and scale must be
+// positive, as config.Project.Validate ensures.
 func scaleMarkers(
 	coords []config.CoordinatePair,
 	scale config.ImgScale,
