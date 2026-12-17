@@ -13,7 +13,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	_ "image/png"
 	"io"
 	"log/slog"
 	"os"

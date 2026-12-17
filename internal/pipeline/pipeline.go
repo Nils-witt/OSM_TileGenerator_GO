@@ -15,9 +15,10 @@ import (
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/workspace"
 )
 
-// markerCount is the number of image/map coordinate pairs the homography
-// uses; config.Validate guarantees at least this many.
-const markerCount = config.RequiredCoordinates
+// config.Validate guarantees config.RequiredCoordinates pairs and the
+// generator takes the first generator.MarkerCount of them; this fails to
+// compile if the config ever required fewer than the generator needs.
+const _ = uint(config.RequiredCoordinates - generator.MarkerCount)
 
 // Options configures a pipeline run.
 type Options struct {
@@ -48,7 +49,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	logger.Info("loading project", "dir", string(opts.Dir))
 
-	cfg, err := config.LoadConfig(string(opts.Dir))
+	cfg, err := config.LoadConfig(opts.Dir.ConfigPath())
 	if err != nil {
 		return fmt.Errorf("loading config: %w", err)
 	}
@@ -108,19 +109,19 @@ func Run(ctx context.Context, opts Options) error {
 	return nil
 }
 
-// scaleMarkers converts the first four coordinate pairs from the displayed
-// image size the markers were placed on (scale) to the source image's real
-// pixel size. coords must hold at least markerCount entries and scale must be
-// positive, as config.Project.Validate ensures.
+// scaleMarkers converts the first generator.MarkerCount coordinate pairs from
+// the displayed image size the markers were placed on (scale) to the source
+// image's real pixel size. coords must hold at least that many entries and
+// scale must be positive, as config.Project.Validate ensures.
 func scaleMarkers(
 	coords []config.CoordinatePair,
 	scale config.ImgScale,
 	imgWidth, imgHeight int,
-) [markerCount]generator.Marker {
+) [generator.MarkerCount]generator.Marker {
 	scaleWidth := float64(imgWidth) / scale.Width
 	scaleHeight := float64(imgHeight) / scale.Height
 
-	var markers [markerCount]generator.Marker
+	var markers [generator.MarkerCount]generator.Marker
 	for i := range markers {
 		c := coords[i]
 		markers[i] = generator.Marker{

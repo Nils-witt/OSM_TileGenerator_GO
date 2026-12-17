@@ -20,19 +20,15 @@ type Warper struct {
 	hInv [3][3]float64
 }
 
-// NewWarper returns a Warper for src and the forward homography h. It panics
-// if h is singular.
-func NewWarper(src *image.NRGBA, h [3][3]float64) *Warper {
-	return &Warper{src: newSampler(src), h: h, hInv: invert3x3(h)}
-}
+// NewWarper returns a Warper for src and the forward homography h. It
+// returns an error wrapping ErrSingular if h cannot be inverted.
+func NewWarper(src *image.NRGBA, h [3][3]float64) (*Warper, error) {
+	hInv, err := invert3x3(h)
+	if err != nil {
+		return nil, err
+	}
 
-// WarpPerspective rasterizes src into a canvas of size targetW x targetH using the
-// forward homography h. See Warper for the sampling semantics.
-func WarpPerspective(src *image.NRGBA, h [3][3]float64, targetW, targetH int) *image.NRGBA {
-	dst := image.NewNRGBA(image.Rect(0, 0, targetW, targetH))
-	NewWarper(src, h).Render(dst, 0, 0)
-
-	return dst
+	return &Warper{src: newSampler(src), h: h, hInv: hInv}, nil
 }
 
 // Render fills dst with the part of the warped canvas whose top-left corner is

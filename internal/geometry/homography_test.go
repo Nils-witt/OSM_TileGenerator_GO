@@ -1,6 +1,7 @@
 package geometry
 
 import (
+	"errors"
 	"math"
 	"testing"
 )
@@ -10,13 +11,37 @@ func approxEqual(a, b, eps float64) bool {
 }
 
 // applyHomography maps point (x, y) through h using the standard projective
-// transform, mirroring what WarpPerspective does with the forward matrix.
+// transform, mirroring what Warper.Render does with the forward matrix.
 func applyHomography(h [3][3]float64, x, y float64) (float64, float64) {
 	denom := h[2][0]*x + h[2][1]*y + h[2][2]
 	u := (h[0][0]*x + h[0][1]*y + h[0][2]) / denom
 	v := (h[1][0]*x + h[1][1]*y + h[1][2]) / denom
 
 	return u, v
+}
+
+// mustSolve is SolveHomography for points known to be non-degenerate.
+func mustSolve(tb testing.TB, src, dst [4][2]float64) [3][3]float64 {
+	tb.Helper()
+
+	h, err := SolveHomography(src, dst)
+	if err != nil {
+		tb.Fatalf("SolveHomography(%v, %v) error = %v", src, dst, err)
+	}
+
+	return h
+}
+
+// mustInvert is invert3x3 for a matrix known to be invertible.
+func mustInvert(tb testing.TB, m [3][3]float64) [3][3]float64 {
+	tb.Helper()
+
+	inv, err := invert3x3(m)
+	if err != nil {
+		tb.Fatalf("invert3x3(%v) error = %v", m, err)
+	}
+
+	return inv
 }
 
 func TestSolveHomography(t *testing.T) {
@@ -26,7 +51,7 @@ func TestSolveHomography(t *testing.T) {
 		t.Parallel()
 
 		pts := [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}}
-		h := SolveHomography(pts, pts)
+		h := mustSolve(t, pts, pts)
 
 		for _, p := range pts {
 			u, v := applyHomography(h, p[0], p[1])
@@ -41,7 +66,7 @@ func TestSolveHomography(t *testing.T) {
 
 		src := [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}}
 		dst := [4][2]float64{{5, 7}, {15, 7}, {15, 17}, {5, 17}}
-		h := SolveHomography(src, dst)
+		h := mustSolve(t, src, dst)
 
 		for i, p := range src {
 			u, v := applyHomography(h, p[0], p[1])
@@ -56,7 +81,7 @@ func TestSolveHomography(t *testing.T) {
 
 		src := [4][2]float64{{0, 0}, {100, 0}, {100, 50}, {0, 50}}
 		dst := [4][2]float64{{20, 20}, {220, 20}, {220, 120}, {20, 120}}
-		h := SolveHomography(src, dst)
+		h := mustSolve(t, src, dst)
 
 		for i, p := range src {
 			u, v := applyHomography(h, p[0], p[1])
@@ -72,7 +97,7 @@ func TestSolveHomography(t *testing.T) {
 		src := [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}}
 		// A non-parallelogram destination forces a genuinely projective (non-affine) solve.
 		dst := [4][2]float64{{0, 0}, {20, 5}, {15, 25}, {2, 18}}
-		h := SolveHomography(src, dst)
+		h := mustSolve(t, src, dst)
 
 		for i, p := range src {
 			u, v := applyHomography(h, p[0], p[1])
@@ -88,26 +113,42 @@ func TestSolveHomography(t *testing.T) {
 		src := [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}}
 		dst := [4][2]float64{{5, 7}, {15, 7}, {15, 17}, {5, 17}}
 
-		h := SolveHomography(src, dst)
+		h := mustSolve(t, src, dst)
 		if h[2][2] != 1 {
 			t.Errorf("h[2][2] = %v, want 1", h[2][2])
 		}
 	})
 
-	t.Run("collinear source points panics", func(t *testing.T) {
-		t.Parallel()
+	degenerate := []struct {
+		name     string
+		src, dst [4][2]float64
+	}{
+		{
+			name: "collinear source points",
+			src:  [4][2]float64{{0, 0}, {1, 0}, {2, 0}, {3, 0}},
+			dst:  [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+		},
+		{
+			name: "duplicate source points",
+			src:  [4][2]float64{{0, 0}, {0, 0}, {10, 10}, {0, 10}},
+			dst:  [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+		},
+		{
+			name: "all source points equal",
+			src:  [4][2]float64{{5, 5}, {5, 5}, {5, 5}, {5, 5}},
+			dst:  [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}},
+		},
+	}
 
-		src := [4][2]float64{{0, 0}, {1, 0}, {2, 0}, {3, 0}} // all on one line: singular system
-		dst := [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}}
+	for _, tt := range degenerate {
+		t.Run(tt.name+" is ErrSingular", func(t *testing.T) {
+			t.Parallel()
 
-		defer func() {
-			if r := recover(); r == nil {
-				t.Fatal("SolveHomography() with collinear source points did not panic")
+			if _, err := SolveHomography(tt.src, tt.dst); !errors.Is(err, ErrSingular) {
+				t.Errorf("SolveHomography() error = %v, want ErrSingular", err)
 			}
-		}()
-
-		SolveHomography(src, dst)
-	})
+		})
+	}
 }
 
 func TestInvert3x3(t *testing.T) {
@@ -118,7 +159,7 @@ func TestInvert3x3(t *testing.T) {
 
 		id := [3][3]float64{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
 
-		got := invert3x3(id)
+		got := mustInvert(t, id)
 		if got != id {
 			t.Errorf("invert3x3(identity) = %v, want %v", got, id)
 		}
@@ -137,7 +178,7 @@ func TestInvert3x3(t *testing.T) {
 			{0, 0.25, 0},
 			{0, 0, 1},
 		}
-		got := invert3x3(m)
+		got := mustInvert(t, m)
 
 		for r := range 3 {
 			for c := range 3 {
@@ -153,8 +194,8 @@ func TestInvert3x3(t *testing.T) {
 
 		src := [4][2]float64{{0, 0}, {10, 0}, {10, 10}, {0, 10}}
 		dst := [4][2]float64{{5, 7}, {23, 4}, {18, 21}, {1, 15}}
-		h := SolveHomography(src, dst)
-		inv := invert3x3(h)
+		h := mustSolve(t, src, dst)
+		inv := mustInvert(t, h)
 
 		for _, p := range dst {
 			// Mapping a dst point through h^-1 should land back near the
@@ -176,17 +217,23 @@ func TestInvert3x3(t *testing.T) {
 		}
 	})
 
-	t.Run("singular matrix panics", func(t *testing.T) {
-		t.Parallel()
+	singular := []struct {
+		name string
+		m    [3][3]float64
+	}{
+		{name: "dependent rows", m: [3][3]float64{{1, 2, 3}, {2, 4, 6}, {1, 1, 1}}},
+		{name: "zero matrix", m: [3][3]float64{}},
+		{name: "NaN entry", m: [3][3]float64{{math.NaN(), 0, 0}, {0, 1, 0}, {0, 0, 1}}},
+		{name: "inverse overflows", m: [3][3]float64{{1e-200, 0, 0}, {0, 1e-200, 0}, {0, 0, 1}}},
+	}
 
-		m := [3][3]float64{{1, 2, 3}, {2, 4, 6}, {1, 1, 1}} // row 2 = 2 * row 1
+	for _, tt := range singular {
+		t.Run(tt.name+" is ErrSingular", func(t *testing.T) {
+			t.Parallel()
 
-		defer func() {
-			if r := recover(); r == nil {
-				t.Fatal("invert3x3() with singular matrix did not panic")
+			if _, err := invert3x3(tt.m); !errors.Is(err, ErrSingular) {
+				t.Errorf("invert3x3(%v) error = %v, want ErrSingular", tt.m, err)
 			}
-		}()
-
-		invert3x3(m)
-	})
+		})
+	}
 }

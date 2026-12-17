@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/slippy"
 )
@@ -60,16 +59,17 @@ type Project struct {
 	Coordinates []CoordinatePair `json:"coordinates"`
 }
 
-// LoadConfig reads and parses config.json from configDir.
-func LoadConfig(configDir string) (*Project, error) {
-	data, err := os.ReadFile(filepath.Join(configDir, "config.json"))
+// LoadConfig reads and parses the project file at path. It does not
+// validate the result; call Project.Validate for that.
+func LoadConfig(path string) (*Project, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 
 	var p Project
 	if err := json.Unmarshal(data, &p); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
 
 	return &p, nil

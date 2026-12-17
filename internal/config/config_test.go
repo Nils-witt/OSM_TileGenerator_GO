@@ -33,7 +33,7 @@ func TestLoadConfig(t *testing.T) {
 			t.Fatalf("writing fixture config: %v", err)
 		}
 
-		got, err := LoadConfig(dir)
+		got, err := LoadConfig(filepath.Join(dir, "config.json"))
 		if err != nil {
 			t.Fatalf("LoadConfig() error = %v, want nil", err)
 		}
@@ -67,7 +67,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 
-		_, err := LoadConfig(dir)
+		_, err := LoadConfig(filepath.Join(dir, "config.json"))
 		if err == nil {
 			t.Fatal("LoadConfig() error = nil, want error for missing config.json")
 		}
@@ -81,7 +81,7 @@ func TestLoadConfig(t *testing.T) {
 			t.Fatalf("writing fixture config: %v", err)
 		}
 
-		_, err := LoadConfig(dir)
+		_, err := LoadConfig(filepath.Join(dir, "config.json"))
 		if err == nil {
 			t.Fatal("LoadConfig() error = nil, want error for malformed JSON")
 		}
