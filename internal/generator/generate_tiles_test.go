@@ -1,6 +1,8 @@
 package generator
 
 import (
+	"context"
+	"errors"
 	"image"
 	"math"
 	"os"
@@ -187,7 +189,7 @@ func TestGenerateTiles_renderTiles(t *testing.T) {
 		// 2x2 canvas; the overlay lies entirely in the bottom-right tile.
 		g := squareGenerator(tilesPath, 2, ts+40, ts+200)
 
-		n, err := g.renderTiles(squareWarper(g))
+		n, err := g.renderTiles(t.Context(), squareWarper(g))
 		if err != nil {
 			t.Fatalf("renderTiles() error = %v", err)
 		}
@@ -218,8 +220,31 @@ func TestGenerateTiles_renderTiles(t *testing.T) {
 
 		g := squareGenerator(tilesPath, 2, 40, 2*imaging.TileSize-40)
 
-		if _, err := g.renderTiles(squareWarper(g)); err == nil {
+		if _, err := g.renderTiles(t.Context(), squareWarper(g)); err == nil {
 			t.Error("renderTiles() error = nil, want error when tiles cannot be saved")
+		}
+	})
+
+	t.Run("stops when the context is cancelled", func(t *testing.T) {
+		t.Parallel()
+
+		tilesPath := t.TempDir()
+		g := squareGenerator(tilesPath, 2, imaging.TileSize+40, imaging.TileSize+200)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		n, err := g.renderTiles(ctx, squareWarper(g))
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("renderTiles() error = %v, want context.Canceled", err)
+		}
+
+		if n != 0 {
+			t.Errorf("renderTiles() wrote %d tiles, want 0", n)
+		}
+
+		if p := tilestore.TilePath(tilesPath, 9, 101, 201); imaging.FileExists(p) {
+			t.Errorf("expected no tile at %s", p)
 		}
 	})
 }
@@ -242,7 +267,7 @@ func TestGenerateTiles_Run(t *testing.T) {
 		t.Parallel()
 
 		tilesPath := t.TempDir()
-		if err := NewGenerateTiles(tilesPath, newSource(t, 100), testMarkers(), 15).Run(); err != nil {
+		if err := NewGenerateTiles(tilesPath, newSource(t, 100), testMarkers(), 15).Run(t.Context()); err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
 
@@ -261,7 +286,7 @@ func TestGenerateTiles_Run(t *testing.T) {
 
 		// A 1x1 source has no 2x2 neighborhood to sample, so nothing renders.
 		tilesPath := t.TempDir()
-		if err := NewGenerateTiles(tilesPath, newSource(t, 1), testMarkers(), 15).Run(); err != nil {
+		if err := NewGenerateTiles(tilesPath, newSource(t, 1), testMarkers(), 15).Run(t.Context()); err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
 
@@ -279,7 +304,7 @@ func TestGenerateTiles_Run(t *testing.T) {
 		t.Parallel()
 
 		missing := filepath.Join(t.TempDir(), "missing.png")
-		if err := NewGenerateTiles(t.TempDir(), missing, testMarkers(), 15).Run(); err == nil {
+		if err := NewGenerateTiles(t.TempDir(), missing, testMarkers(), 15).Run(t.Context()); err == nil {
 			t.Error("Run() error = nil, want error for a missing overlay image")
 		}
 	})

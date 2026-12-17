@@ -202,15 +202,17 @@ func newTile() *image.NRGBA {
 
 // renderTiles renders every tile in g.tileRange concurrently, saving the
 // non-empty ones under their global OSM tile coordinates. It returns how many
-// tiles were written. The first error stops further tiles from starting.
-func (g *GenerateTiles) renderTiles(w *geometry.Warper) (int, error) {
+// tiles were written. The first error, or cancelling ctx, stops further tiles
+// from starting; tiles already rendering are finished, so every tile on disk
+// is complete.
+func (g *GenerateTiles) renderTiles(ctx context.Context, w *geometry.Warper) (int, error) {
 	tiles := g.tileRange(w)
 	g.logger().Debug("rendering tiles",
 		"zoom", g.Zoom,
 		"x_from", tiles.Min.X+g.xMin, "x_to", tiles.Max.X+g.xMin,
 		"y_from", tiles.Min.Y+g.yMin, "y_to", tiles.Max.Y+g.yMin)
 
-	eg, ctx := errgroup.WithContext(context.Background())
+	eg, egCtx := errgroup.WithContext(ctx)
 	eg.SetLimit(runtime.GOMAXPROCS(0))
 
 	var written atomic.Int64
@@ -218,7 +220,7 @@ func (g *GenerateTiles) renderTiles(w *geometry.Warper) (int, error) {
 schedule:
 	for ty := tiles.Min.Y; ty < tiles.Max.Y; ty++ {
 		for tx := tiles.Min.X; tx < tiles.Max.X; tx++ {
-			if ctx.Err() != nil {
+			if egCtx.Err() != nil {
 				break schedule
 			}
 
@@ -234,6 +236,10 @@ schedule:
 	}
 
 	err := eg.Wait()
+	if err == nil {
+		// No tile failed, but cancelling ctx may have left tiles unrendered.
+		err = ctx.Err()
+	}
 
 	return int(written.Load()), err
 }
@@ -270,8 +276,9 @@ func (g *GenerateTiles) renderTile(w *geometry.Warper, tx, ty int) (bool, error)
 }
 
 // Run executes the complete tile generation pipeline: reference points, tile
-// bounds, then warping the source image tile by tile.
-func (g *GenerateTiles) Run() error {
+// bounds, then warping the source image tile by tile. Cancelling ctx stops it
+// after the tiles in progress; the error then wraps ctx.Err().
+func (g *GenerateTiles) Run(ctx context.Context) error {
 	g.logger().Info("generating tiles", "zoom", g.Zoom)
 	g.createReferencePoints()
 	g.prepareCoordinatesForWarp()
@@ -288,9 +295,9 @@ func (g *GenerateTiles) Run() error {
 		return fmt.Errorf("Run: loading overlay image: %w", err)
 	}
 
-	n, err := g.renderTiles(geometry.NewWarper(src, g.homography()))
+	n, err := g.renderTiles(ctx, geometry.NewWarper(src, g.homography()))
 	if err != nil {
-		return err
+		return fmt.Errorf("Run: rendering tiles: %w", err)
 	}
 
 	g.logger().Info("generated tiles", "zoom", g.Zoom, "tiles", n)

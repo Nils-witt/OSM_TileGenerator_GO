@@ -4,6 +4,7 @@
 package pipeline
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 
@@ -35,7 +36,11 @@ type Options struct {
 // Run generates the tile pyramid and tiles.zip for opts.Dir. It fails before
 // writing anything if config.json does not pass config.Project.Validate; that
 // error wraps config.ErrInvalid.
-func Run(opts Options) error {
+//
+// Cancelling ctx stops Run after the tiles in progress and the error wraps
+// ctx.Err(). Tiles written so far stay on disk, but tiles.zip is only
+// replaced by a complete archive, so a previous one is never left truncated.
+func Run(ctx context.Context, opts Options) error {
 	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -78,21 +83,21 @@ func Run(opts Options) error {
 	)
 
 	gen.Logger = logger
-	if err := gen.Run(); err != nil {
+	if err := gen.Run(ctx); err != nil {
 		return fmt.Errorf("generating tiles: %w", err)
 	}
 
 	for z := opts.MaxZoom - 1; z >= opts.MinZoom; z-- {
 		logger.Info("building zoom level", "zoom", z)
 
-		if err := tilestore.Resize(opts.Dir.TilesDir(), z); err != nil {
+		if err := tilestore.Resize(ctx, opts.Dir.TilesDir(), z); err != nil {
 			return fmt.Errorf("resizing zoom %d: %w", z, err)
 		}
 	}
 
 	logger.Info("creating zip archive", "path", opts.Dir.ZipPath())
 
-	if err := tilestore.Zip(opts.Dir.TilesDir(), opts.Dir.ZipPath()); err != nil {
+	if err := tilestore.Zip(ctx, opts.Dir.TilesDir(), opts.Dir.ZipPath()); err != nil {
 		return fmt.Errorf("zipping tiles: %w", err)
 	}
 

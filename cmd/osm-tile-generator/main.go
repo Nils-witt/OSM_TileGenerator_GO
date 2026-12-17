@@ -4,11 +4,12 @@
 // Usage:
 //
 //	osm-tile-generator generate [-config-dir dir] [-min-zoom z] [-max-zoom z]
-//	osm-tile-generator serve [-config-dir dir] [-port port]
+//	osm-tile-generator serve [-config-dir dir] [-host addr] [-port port]
 //	osm-tile-generator version
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,7 +17,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/version"
 )
@@ -31,6 +34,15 @@ const (
 // exit status 2.
 var errUsage = errors.New("invalid usage")
 
+// Exit statuses. exitInterrupted follows the shell convention of 128 plus
+// the signal number of SIGINT.
+const (
+	exitOK          = 0
+	exitFailure     = 1
+	exitUsage       = 2
+	exitInterrupted = 130
+)
+
 const usageText = `Usage:
   osm-tile-generator <command> [flags]
 
@@ -43,29 +55,58 @@ Run "osm-tile-generator <command> -h" for a command's flags.
 `
 
 func main() {
-	err := run(os.Args[1:], os.Stdout, os.Stderr)
+	// SIGINT (Ctrl-C) and SIGTERM cancel ctx: generate stops after the tiles
+	// in progress, serve finishes open requests and exits.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// Once cancelled, restore the default handling, so a second Ctrl-C kills
+	// the program at once if shutting down hangs.
+	context.AfterFunc(ctx, stop)
+
+	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	interrupted := ctx.Err() != nil // read before stop, which cancels ctx too
+	cause := context.Cause(ctx)
+
+	stop()
+
+	status := exitStatus(err, interrupted)
+	switch status {
+	case exitInterrupted:
+		writef(os.Stderr, "%s: stopped: %v\n", programName, cause)
+	case exitFailure:
+		writef(os.Stderr, "%s: %v\n", programName, err)
+	}
+
+	os.Exit(status)
+}
+
+// exitStatus maps the result of run to the process exit status. interrupted
+// reports whether a signal cancelled the run; a command that still finished
+// cleanly, like serve shutting down, exits with exitOK.
+func exitStatus(err error, interrupted bool) int {
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
-		return
+		return exitOK
 	case errors.Is(err, errUsage):
-		os.Exit(2)
+		return exitUsage
+	case interrupted && errors.Is(err, context.Canceled):
+		return exitInterrupted
 	default:
-		writef(os.Stderr, "%s: %v\n", programName, err)
-		os.Exit(1)
+		return exitFailure
 	}
 }
 
-// run dispatches args (without the program name) to a subcommand.
-func run(args []string, stdout, stderr io.Writer) error {
+// run dispatches args (without the program name) to a subcommand. Cancelling
+// ctx stops the command.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 || (strings.HasPrefix(args[0], "-") && !isHelpFlag(args[0])) {
-		return runLegacy(args, stderr)
+		return runLegacy(ctx, args, stderr)
 	}
 
 	switch cmd, rest := args[0], args[1:]; cmd {
 	case "generate":
-		return runGenerate(rest, stderr)
+		return runGenerate(ctx, rest, stderr)
 	case "serve":
-		return runServe(rest, stderr)
+		return runServe(ctx, rest, stderr)
 	case "version":
 		_, err := fmt.Fprintf(stdout, "%s\n%s\n", version.String(), repoURL)
 		return err

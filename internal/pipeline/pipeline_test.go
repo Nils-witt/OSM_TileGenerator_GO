@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"errors"
 	"image"
@@ -101,7 +102,7 @@ func TestRun(t *testing.T) {
 
 		dir := newProject(t, testProject(), 200)
 
-		if err := Run(Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger}); err != nil {
+		if err := Run(t.Context(), Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger}); err != nil {
 			t.Fatalf("Run() error = %v", err)
 		}
 
@@ -152,7 +153,7 @@ func TestRun(t *testing.T) {
 			tt.modify(&cfg)
 			dir := newProject(t, cfg, 200)
 
-			err := Run(Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger})
+			err := Run(t.Context(), Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger})
 			if !errors.Is(err, config.ErrInvalid) {
 				t.Fatalf("Run() error = %v, want one wrapping config.ErrInvalid", err)
 			}
@@ -176,8 +177,26 @@ func TestRun(t *testing.T) {
 		t.Parallel()
 		dir := workspace.Dir(t.TempDir())
 
-		if err := Run(Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger}); err == nil {
+		if err := Run(t.Context(), Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger}); err == nil {
 			t.Fatal("Run() error = nil, want error for missing config.json")
+		}
+	})
+
+	t.Run("stops without a zip archive when cancelled", func(t *testing.T) {
+		t.Parallel()
+
+		dir := newProject(t, testProject(), 200)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		err := Run(ctx, Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run() error = %v, want context.Canceled", err)
+		}
+
+		if _, err := os.Stat(dir.ZipPath()); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("Stat(%s) error = %v, want not-exist", dir.ZipPath(), err)
 		}
 	})
 }

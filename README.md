@@ -41,11 +41,16 @@ Run `osm-tile-generator <command> -h` to list a command's flags.
 
 ### `serve` flags
 
-| Flag          | Default  | Description                              |
-|---------------|----------|------------------------------------------|
-| `-config-dir` | `config` | Directory whose `tiles/` folder is served |
-| `-port`       | `8080`   | TCP port to listen on                    |
-| `-log-level`  | `info`   | `debug`, `info`, `warn` or `error`       |
+| Flag          | Default     | Description                                                |
+|---------------|-------------|------------------------------------------------------------|
+| `-config-dir` | `config`    | Directory whose `tiles/` folder is served                  |
+| `-host`       | `127.0.0.1` | Address to listen on; `0.0.0.0` or `""` for all interfaces |
+| `-port`       | `8080`      | TCP port to listen on                                      |
+| `-log-level`  | `info`      | `debug`, `info`, `warn` or `error`                         |
+
+`serve` only accepts connections from this machine by default. To reach the
+tiles from other devices, pass `-host 0.0.0.0`. (Older versions listened on
+all interfaces.)
 
 Running without a command (`osm-tile-generator -config-dir config`, or
 `-serve <port>`) still works but is deprecated and prints a warning.
@@ -53,6 +58,16 @@ Running without a command (`osm-tile-generator -config-dir config`, or
 Progress is logged to stderr as structured `key=value` lines; stdout is only
 used for command output such as `version`. Use `-log-level debug` to see
 per-marker and per-tile details, or `-log-level warn` for quiet runs.
+
+Ctrl-C (SIGINT) or SIGTERM stops a command cleanly:
+
+- `generate` finishes the tiles it is writing and exits with status 130. Tiles
+  already written stay in `tiles/`. `tiles.zip` is only replaced by a complete
+  archive, so an interrupted run keeps the previous one.
+- `serve` stops accepting connections, gives open requests up to five seconds
+  to finish, and exits with status 0.
+
+Press Ctrl-C a second time to quit at once.
 
 Invalid flags exit with status 2; runtime failures exit with status 1.
 
