@@ -26,6 +26,7 @@ osm-tile-generator serve -config-dir config -port 8080
 |------------|-------------------------------------------------------------|
 | `generate` | Warp `<config-dir>/image.png` into a tile pyramid and zip it |
 | `serve`    | Serve `<config-dir>/tiles` over HTTP with CORS enabled      |
+| `upload`   | Upload `<config-dir>/tiles.zip` to a TMD tile server         |
 | `version`  | Print version information and the project URL               |
 
 Run `osm-tile-generator <command> -h` to list a command's flags.
@@ -47,6 +48,21 @@ Run `osm-tile-generator <command> -h` to list a command's flags.
 | `-host`       | `127.0.0.1` | Address to listen on; `0.0.0.0` or `""` for all interfaces |
 | `-port`       | `8080`      | TCP port to listen on                                      |
 | `-log-level`  | `info`      | `debug`, `info`, `warn` or `error`                         |
+
+### `upload` flags
+
+| Flag          | Default  | Description                                                   |
+|---------------|----------|---------------------------------------------------------------|
+| `-server`     |          | Base URL of the tile server (required)                        |
+| `-map`        |          | UUID of the map that gets the new version (required)          |
+| `-config-dir` | `config` | Directory whose `tiles.zip` is uploaded                       |
+| `-file`       |          | Archive to upload instead of `<config-dir>/tiles.zip`         |
+| `-chunk-size` | `16`     | Chunk size in MiB, 1 to 32 (the tile server's limit)          |
+| `-log-level`  | `info`   | `debug`, `info`, `warn` or `error`                            |
+
+`upload` reads its bearer token from the `TMD_TILES_TOKEN` environment
+variable, for example a tile server API token (`tmd_tiles_api_…`) whose owner
+may upload versions of the map. See [Uploading to a tile server](#uploading-to-a-tile-server).
 
 `serve` only accepts connections from this machine by default. To reach the
 tiles from other devices, pass `-host 0.0.0.0`. (Older versions listened on
@@ -132,6 +148,31 @@ L.tileLayer("http://127.0.0.1:8080/{z}/{x}/{y}.png", {
 ```
 
 Any static file server works too, as does unpacking `tiles.zip` on one.
+
+### Uploading to a tile server
+
+`upload` sends the archive to a TMD tile server (tmd-tiles) as the map's next
+version, through the server's resumable upload:
+
+```sh
+export TMD_TILES_TOKEN=tmd_tiles_api_…
+osm-tile-generator upload -config-dir config \
+  -server https://tiles.example.com -map 6f1c1f9e-…
+```
+
+The archive goes in chunks. Network errors and server errors are retried
+with growing waits, and after a lost answer the upload goes on from where
+the server's data ends. If the command stops anyway (Ctrl-C, a dead
+connection), run it again: it keeps its progress in
+`<config-dir>/upload.json` and resumes as long as the archive, server and
+map are the same. A new `generate` run changes the archive, so the next
+upload starts over.
+
+The version goes live only once the server has the whole archive and its
+SHA-256 matches; until then the map keeps its current version. The server
+deletes an upload 24 hours after it started, finished or not, together with
+its data: a later run then starts a new upload. On success the command
+prints the new version to stdout and removes `upload.json`.
 
 ## How it works
 

@@ -1,10 +1,11 @@
 // Command osm-tile-generator georeferences a source image onto the OSM tile
-// grid and serves the resulting tiles.
+// grid, serves the resulting tiles and uploads them to a TMD tile server.
 //
 // Usage:
 //
 //	osm-tile-generator generate [-config-dir dir] [-min-zoom z] [-max-zoom z]
 //	osm-tile-generator serve [-config-dir dir] [-host addr] [-port port]
+//	osm-tile-generator upload -server url -map uuid [-config-dir dir] [-file path] [-chunk-size mib]
 //	osm-tile-generator version
 package main
 
@@ -48,6 +49,7 @@ const usageText = `Usage:
 Commands:
   generate   Warp <config-dir>/image.png into a tile pyramid and zip it
   serve      Serve <config-dir>/tiles over HTTP with CORS enabled
+  upload     Upload <config-dir>/tiles.zip to a TMD tile server as a map's next release
   version    Print version information and the project URL
 
 Run "osm-tile-generator <command> -h" for a command's flags.
@@ -55,7 +57,8 @@ Run "osm-tile-generator <command> -h" for a command's flags.
 
 func main() {
 	// SIGINT (Ctrl-C) and SIGTERM cancel ctx: generate stops after the tiles
-	// in progress, serve finishes open requests and exits.
+	// in progress, serve finishes open requests and exits, upload stops and
+	// resumes when run again.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	// Once cancelled, restore the default handling, so a second Ctrl-C kills
 	// the program at once if shutting down hangs.
@@ -106,6 +109,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runGenerate(ctx, rest, stderr)
 	case "serve":
 		return runServe(ctx, rest, stderr)
+	case "upload":
+		return runUpload(ctx, rest, stdout, stderr)
 	case "version":
 		_, err := fmt.Fprintf(stdout, "%s\n%s\n", version.String(), repoURL)
 		return err
