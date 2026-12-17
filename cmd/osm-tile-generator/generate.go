@@ -22,8 +22,8 @@ type generateFlags struct {
 
 func (f *generateFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.configDir, "config-dir", "config", "Directory containing config.json and image.png")
-	fs.IntVar(&f.minZoom, "min-zoom", 14, "Minimum zoom level")
-	fs.IntVar(&f.maxZoom, "max-zoom", 18, "Maximum zoom level")
+	fs.IntVar(&f.minZoom, "min-zoom", 14, "Lowest zoom level to generate; must not exceed -max-zoom")
+	fs.IntVar(&f.maxZoom, "max-zoom", 18, "Zoom level to render at; lower levels are downsampled from it")
 	f.log.register(fs)
 }
 

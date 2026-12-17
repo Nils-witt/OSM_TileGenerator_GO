@@ -2,8 +2,9 @@ package imaging
 
 import "image"
 
-// Empty reports whether every byte (R,G,B,A of every pixel) in img is zero.
-// Mirrors utils.py::tile_empty (`not np.asarray(tile).any()`).
+// Empty reports whether every byte (R,G,B,A of every pixel) in img is zero,
+// that is, whether the image is fully transparent black. Such tiles are not
+// written.
 func Empty(img *image.NRGBA) bool {
 	b := img.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {

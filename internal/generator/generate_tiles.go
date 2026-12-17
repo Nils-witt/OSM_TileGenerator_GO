@@ -23,18 +23,18 @@ import (
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/tilestore"
 )
 
-// osmTileOffset is the margin, in whole tiles, padded around the marker bounding
-// box at the working zoom level. Mirrors create_marker_overlay.py's hardcoded
-// osm_tile_offset = 20.
+// osmTileOffset is the margin, in whole tiles, padded around the marker
+// bounding box at the working zoom level, so parts of the image outside the
+// markers still land on the canvas.
 const osmTileOffset = 20
 
 // MarkerCount is the number of markers a GenerateTiles needs: a projective
 // transform is fixed by exactly four point correspondences.
 const MarkerCount = 4
 
-// Marker correlates one pixel position in the (already rescaled) source image
-// with a map lat/lng, mirroring the "markers_scaled[i]" dict entries built in
-// main.py.
+// Marker pairs a pixel position in the source image (in its real pixel size,
+// not the size it was displayed at when the marker was placed) with the map
+// latitude and longitude it should land on.
 type Marker struct {
 	OverlayX float64
 	OverlayY float64
@@ -42,13 +42,12 @@ type Marker struct {
 	MapLng   float64
 }
 
-// GenerateTiles mirrors create_marker_overlay.py's GenerateTiles class: it
-// warps the source overlay image onto the OSM tile grid via a 4-point
-// homography and writes the non-empty 256x256 tiles as PNGs.
+// GenerateTiles warps the source overlay image onto the OSM tile grid via a
+// 4-point homography and writes the non-empty 256x256 tiles as PNGs.
 //
-// Unlike the Python original it never materializes the whole warped canvas,
-// which spans at least 2*osmTileOffset tiles per side (>= 400 MB of NRGBA):
-// each tile is rendered straight from the source image, in parallel.
+// It never materializes the whole warped canvas, which spans at least
+// 2*osmTileOffset tiles per side (>= 400 MB of NRGBA): each tile is rendered
+// straight from the source image, in parallel.
 type GenerateTiles struct {
 	TilesPath      string
 	OverlayImgPath string

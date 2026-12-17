@@ -8,7 +8,7 @@ import (
 
 // blit copies src's pixel bytes directly into dst at dst-space offset (x0, y0),
 // clipping to dst's bounds. It fully overwrites dst including alpha (no alpha
-// compositing), mirroring PIL's Image.paste(src, (x, y)) without a mask.
+// compositing).
 func blit(dst, src *image.NRGBA, x0, y0 int) {
 	srcB := src.Bounds()
 	dstB := dst.Bounds()
@@ -48,8 +48,7 @@ func Blit(dst, src *image.NRGBA, x0, y0 int) {
 	blit(dst, src, x0, y0)
 }
 
-// Scale resizes img to w x h using a Catmull-Rom (bicubic-family) filter,
-// standing in for PIL's default bicubic Image.resize().
+// Scale resizes img to w x h using a Catmull-Rom (bicubic-family) filter.
 func Scale(img *image.NRGBA, w, h int) *image.NRGBA {
 	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), xdraw.Src, nil)

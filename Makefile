@@ -45,7 +45,7 @@ run: build
 clean:
 	rm -rf bin/ dist/ coverage.out coverage.html
 
-## test: Run all tests with the race detector, as CI does (~2 min)
+## test: Run all tests with the race detector, as CI does
 test:
 	$(GO) test -race -shuffle=on -coverprofile=coverage.out ./...
 
