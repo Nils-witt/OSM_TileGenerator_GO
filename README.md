@@ -35,8 +35,8 @@ Run `osm-tile-generator <command> -h` to list a command's flags.
 | Flag          | Default  | Description                           |
 |---------------|----------|---------------------------------------|
 | `-config-dir` | `config` | Directory containing config and image |
-| `-min-zoom`   | `14`     | Minimum zoom level to generate        |
-| `-max-zoom`   | `18`     | Maximum zoom level to generate        |
+| `-min-zoom`   | `14`     | Lowest zoom level to generate         |
+| `-max-zoom`   | `18`     | Zoom level the image is rendered at   |
 | `-log-level`  | `info`   | `debug`, `info`, `warn` or `error`    |
 
 ### `serve` flags
@@ -110,7 +110,52 @@ listing every problem it found, if:
 Tiles are written to `<config-dir>/tiles/{z}/{x}/{y}.png`, generated at
 `-max-zoom` and downsampled for each lower zoom level down to `-min-zoom`.
 The finished pyramid is also archived as `<config-dir>/tiles.zip`.
+Fully transparent tiles are not written, so the pyramid only covers the
+image's footprint.
 
-## Requirements
+Tiles from an earlier run with other zoom levels or markers are not removed.
+Delete `<config-dir>/tiles` before regenerating if that matters.
 
-- Go 1.26+
+### Using the tiles
+
+`serve` serves the pyramid at `http://127.0.0.1:8080/{z}/{x}/{y}.png`, with
+CORS headers and caching disabled, so a map can load it as an overlay. With
+Leaflet, for example:
+
+```js
+L.tileLayer("http://127.0.0.1:8080/{z}/{x}/{y}.png", {
+  minZoom: 14,
+  maxNativeZoom: 18,
+}).addTo(map);
+```
+
+Any static file server works too, as does unpacking `tiles.zip` on one.
+
+## How it works
+
+1. The four control points are rescaled from `img_scale` to the real pixel
+   size of `image.png`.
+2. Their map positions are projected to Web Mercator pixel coordinates at
+   `-max-zoom`, the same projection OSM tiles use.
+3. A homography (a 3x3 projective transform) is solved that maps the four
+   image points exactly onto those positions. It can express any
+   perspective distortion, such as a photo of a paper map taken at an angle.
+4. Each 256x256 tile around the markers is rendered straight from the source
+   image through the inverse transform with bilinear sampling, in parallel.
+   Empty tiles are skipped.
+5. Each lower zoom level is built by merging four child tiles into one and
+   scaling it down, until `-min-zoom`.
+6. The pyramid is written to `tiles.zip` through a temporary file that
+   replaces the old archive only once it is complete.
+
+## Building from source
+
+Requires Go 1.26 or later.
+
+```sh
+make build   # bin/osm-tile-generator with version metadata
+make test    # tests with the race detector
+make lint    # golangci-lint with .golangci.yml
+make ci      # every check CI runs
+make help    # all targets
+```

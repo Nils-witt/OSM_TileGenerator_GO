@@ -15,14 +15,12 @@ import (
 )
 
 // Resize builds zoom level targetZoom entirely from the tiles present at
-// targetZoom+1. Mirrors tile_calc.py::resize. Must be called in descending
-// zoom order since each level depends on its immediate parent already
-// existing on disk. Cancelling ctx stops it after the parents in progress;
-// the error then wraps ctx.Err().
+// targetZoom+1. Call it in descending zoom order: each level is built from
+// the next more detailed level, which must already be on disk. Cancelling ctx
+// stops it after the parents in progress; the error then wraps ctx.Err().
 //
 // Each parent tile is assembled from its (up to four) children in memory and
-// encoded once, with parents built concurrently. The Python original instead
-// re-read and re-wrote the half-built parent PNG once per child.
+// encoded once, with parents built concurrently.
 func Resize(ctx context.Context, tilePath string, targetZoom int) error {
 	sourceDir := filepath.Join(tilePath, strconv.Itoa(targetZoom+1))
 

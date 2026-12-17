@@ -8,10 +8,9 @@ import (
 // Warper renders a source image through a forward homography (mapping src
 // pixel coords -> dest pixel coords) into arbitrary rectangular regions of the
 // destination canvas. For each destination pixel it applies h^-1 to find the
-// source sample point and bilinearly interpolates (matching OpenCV's default
-// INTER_LINEAR). Destination pixels whose source sample would require reading
-// outside the source image bounds are left untouched, matching
-// cv2.warpPerspective's BORDER_TRANSPARENT.
+// source sample point and interpolates bilinearly. Destination pixels whose
+// source sample would require reading outside the source image bounds are
+// left untouched, so the region outside the warped image stays transparent.
 //
 // A Warper never mutates its source and is safe for concurrent use.
 type Warper struct {

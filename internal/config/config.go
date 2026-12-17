@@ -46,9 +46,9 @@ type ImgScale struct {
 	Height float64 `json:"height"`
 }
 
-// Project mirrors webclient/src/data/entities/Project.ts's IProject shape as written
-// into config.json. Only Coordinates and ImgScale are consumed by the tile generator,
-// matching what main.py itself reads.
+// Project is the contents of config.json. The tile generator reads only
+// Coordinates and ImgScale; the other fields describe the project and are
+// kept so the file round-trips.
 type Project struct {
 	ID          string           `json:"id"`
 	Name        string           `json:"name"`

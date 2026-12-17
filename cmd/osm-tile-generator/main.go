@@ -47,7 +47,7 @@ const usageText = `Usage:
 
 Commands:
   generate   Warp <config-dir>/image.png into a tile pyramid and zip it
-  serve      Serve <config-dir>/tiles over HTTP
+  serve      Serve <config-dir>/tiles over HTTP with CORS enabled
   version    Print version information and the project URL
 
 Run "osm-tile-generator <command> -h" for a command's flags.

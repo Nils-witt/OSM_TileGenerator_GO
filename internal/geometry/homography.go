@@ -14,9 +14,9 @@ var ErrSingular = errors.New("singular homography: control points are degenerate
 
 // SolveHomography computes the 3x3 projective homography matrix H mapping each
 // src[i] point to the corresponding dst[i] point, for exactly 4 point
-// correspondences. This is the direct linear transform (DLT) with h33 fixed to 1,
-// equivalent to cv2.findHomography's exact solution for 4 non-degenerate points
-// (no RANSAC/outlier rejection needed since the system is exactly determined).
+// correspondences. This is the direct linear transform (DLT) with h33 fixed to
+// 1. Four points determine the system exactly, so no least-squares fitting or
+// outlier rejection is needed.
 //
 // It returns an error wrapping ErrSingular if the points are degenerate.
 func SolveHomography(src, dst [4][2]float64) ([3][3]float64, error) {
