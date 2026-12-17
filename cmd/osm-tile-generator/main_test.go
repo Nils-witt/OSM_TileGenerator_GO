@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -29,7 +31,7 @@ func runCLICases(t *testing.T, tests []cliCase) {
 
 			var stdout, stderr bytes.Buffer
 
-			err := run(tt.args, &stdout, &stderr)
+			err := run(t.Context(), tt.args, &stdout, &stderr)
 
 			switch {
 			case tt.wantAnyErr:
@@ -98,4 +100,48 @@ func TestRun(t *testing.T) {
 			wantStderr: "osm-tile-generator generate [flags]",
 		},
 	})
+}
+
+func TestExitStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		err         error
+		interrupted bool
+		want        int
+	}{
+		{name: "success", want: exitOK},
+		{name: "help", err: flag.ErrHelp, want: exitOK},
+		{name: "usage error", err: fmt.Errorf("bad flag: %w", errUsage), want: exitUsage},
+		{name: "runtime error", err: errors.New("disk full"), want: exitFailure},
+		{
+			name:        "interrupted",
+			err:         fmt.Errorf("generating tiles: %w", context.Canceled),
+			interrupted: true,
+			want:        exitInterrupted,
+		},
+		{name: "clean shutdown after a signal", interrupted: true, want: exitOK},
+		{
+			name:        "runtime error during a signal",
+			err:         errors.New("disk full"),
+			interrupted: true,
+			want:        exitFailure,
+		},
+		{
+			name: "cancellation without a signal",
+			err:  context.Canceled,
+			want: exitFailure,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := exitStatus(tt.err, tt.interrupted); got != tt.want {
+				t.Errorf("exitStatus(%v, %t) = %d, want %d", tt.err, tt.interrupted, got, tt.want)
+			}
+		})
+	}
 }

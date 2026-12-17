@@ -17,12 +17,13 @@ import (
 // Resize builds zoom level targetZoom entirely from the tiles present at
 // targetZoom+1. Mirrors tile_calc.py::resize. Must be called in descending
 // zoom order since each level depends on its immediate parent already
-// existing on disk.
+// existing on disk. Cancelling ctx stops it after the parents in progress;
+// the error then wraps ctx.Err().
 //
 // Each parent tile is assembled from its (up to four) children in memory and
 // encoded once, with parents built concurrently. The Python original instead
 // re-read and re-wrote the half-built parent PNG once per child.
-func Resize(tilePath string, targetZoom int) error {
+func Resize(ctx context.Context, tilePath string, targetZoom int) error {
 	sourceDir := filepath.Join(tilePath, strconv.Itoa(targetZoom+1))
 
 	tiles, err := Walk(sourceDir)
@@ -48,11 +49,11 @@ func Resize(tilePath string, targetZoom int) error {
 		}
 	}
 
-	eg, ctx := errgroup.WithContext(context.Background())
+	eg, egCtx := errgroup.WithContext(ctx)
 	eg.SetLimit(runtime.GOMAXPROCS(0))
 
 	for parent, children := range families {
-		if ctx.Err() != nil {
+		if egCtx.Err() != nil {
 			break
 		}
 
@@ -61,7 +62,12 @@ func Resize(tilePath string, targetZoom int) error {
 		})
 	}
 
-	return eg.Wait()
+	if err := eg.Wait(); err != nil {
+		return err
+	}
+
+	// No parent failed, but cancelling ctx may have left parents unbuilt.
+	return ctx.Err()
 }
 
 // groupByParent buckets zoom z+1 tiles by the zoom z tile containing them.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"io"
 	"log/slog"
@@ -39,7 +40,7 @@ func (f *generateFlags) validate(fs *flag.FlagSet) error {
 	return nil
 }
 
-func runGenerate(args []string, stderr io.Writer) error {
+func runGenerate(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := newFlagSet("generate", "Warp <config-dir>/image.png into a tile pyramid and zip it.", stderr)
 
 	var flags generateFlags
@@ -53,13 +54,13 @@ func runGenerate(args []string, stderr io.Writer) error {
 		return err
 	}
 
-	return generate(flags, flags.log.newLogger(stderr))
+	return generate(ctx, flags, flags.log.newLogger(stderr))
 }
 
-func generate(flags generateFlags, logger *slog.Logger) error {
+func generate(ctx context.Context, flags generateFlags, logger *slog.Logger) error {
 	logger.Info("starting", "command", "generate", "version", version.String())
 
-	return pipeline.Run(pipeline.Options{
+	return pipeline.Run(ctx, pipeline.Options{
 		Dir:     workspace.Dir(flags.configDir),
 		MinZoom: flags.minZoom,
 		MaxZoom: flags.maxZoom,

@@ -30,3 +30,30 @@ func TestRunServe(t *testing.T) {
 		},
 	})
 }
+
+func TestListenAddr(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		host string
+		port int
+		want string
+	}{
+		{name: "default host", host: defaultHost, port: 8080, want: "127.0.0.1:8080"},
+		{name: "all interfaces", host: "", port: 8080, want: ":8080"},
+		{name: "IPv4 wildcard", host: "0.0.0.0", port: 9000, want: "0.0.0.0:9000"},
+		{name: "IPv6 address", host: "::1", port: 80, want: "[::1]:80"},
+		{name: "host name", host: "localhost", port: 80, want: "localhost:80"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := listenAddr(tt.host, tt.port); got != tt.want {
+				t.Errorf("listenAddr(%q, %d) = %q, want %q", tt.host, tt.port, got, tt.want)
+			}
+		})
+	}
+}

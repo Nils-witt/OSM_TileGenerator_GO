@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"io"
 	"log/slog"
+	"net"
+	"strconv"
 
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/server"
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/version"
@@ -11,13 +14,18 @@ import (
 )
 
 const (
+	// defaultHost keeps the server private to this machine unless -host
+	// asks for more.
+	defaultHost = "127.0.0.1"
 	defaultPort = 8080
 	maxPort     = 65535
 )
 
-func runServe(args []string, stderr io.Writer) error {
+func runServe(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := newFlagSet("serve", "Serve <config-dir>/tiles over HTTP with CORS enabled.", stderr)
 	configDir := fs.String("config-dir", "config", "Directory whose tiles/ subdirectory is served")
+	host := fs.String("host", defaultHost,
+		"Address to listen on; use 0.0.0.0 or an empty string for all interfaces")
 	port := fs.Int("port", defaultPort, "TCP port to listen on")
 
 	var logs logFlags
@@ -31,7 +39,7 @@ func runServe(args []string, stderr io.Writer) error {
 		return err
 	}
 
-	return serve(*configDir, *port, logs.newLogger(stderr))
+	return serve(ctx, *configDir, listenAddr(*host, *port), logs.newLogger(stderr))
 }
 
 func validatePort(fs *flag.FlagSet, flagName string, port int) error {
@@ -42,7 +50,13 @@ func validatePort(fs *flag.FlagSet, flagName string, port int) error {
 	return nil
 }
 
-func serve(configDir string, port int, logger *slog.Logger) error {
+// listenAddr joins host and port into a net.Listen address; an empty host
+// listens on all interfaces.
+func listenAddr(host string, port int) string {
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func serve(ctx context.Context, configDir, addr string, logger *slog.Logger) error {
 	logger.Info("starting", "command", "serve", "version", version.String())
-	return server.ListenAndServe(logger, workspace.Dir(configDir).TilesDir(), port)
+	return server.ListenAndServe(ctx, logger, workspace.Dir(configDir).TilesDir(), addr)
 }

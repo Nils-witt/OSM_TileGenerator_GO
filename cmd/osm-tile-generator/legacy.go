@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 )
@@ -13,7 +14,7 @@ import (
 // It prints a deprecation notice and forwards to generate or serve.
 //
 // Deprecated: remove once users have moved to the generate and serve commands.
-func runLegacy(args []string, stderr io.Writer) error {
+func runLegacy(ctx context.Context, args []string, stderr io.Writer) error {
 	fs := newFlagSet("", "Deprecated: use the generate or serve command instead.", stderr)
 
 	var flags generateFlags
@@ -32,7 +33,7 @@ func runLegacy(args []string, stderr io.Writer) error {
 		writef(stderr, "%s: -serve is deprecated; use %q instead\n",
 			programName, fmt.Sprintf("%s serve -config-dir %s -port %d", programName, flags.configDir, *servePort))
 
-		return serve(flags.configDir, *servePort, flags.log.newLogger(stderr))
+		return serve(ctx, flags.configDir, listenAddr(defaultHost, *servePort), flags.log.newLogger(stderr))
 	}
 
 	writef(stderr, "%s: running without a command is deprecated; use %q instead\n",
@@ -42,5 +43,5 @@ func runLegacy(args []string, stderr io.Writer) error {
 		return err
 	}
 
-	return generate(flags, flags.log.newLogger(stderr))
+	return generate(ctx, flags, flags.log.newLogger(stderr))
 }

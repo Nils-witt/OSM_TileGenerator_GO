@@ -2,7 +2,10 @@ package tilestore
 
 import (
 	"archive/zip"
+	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +35,7 @@ func TestZip(t *testing.T) {
 	}
 
 	destPath := filepath.Join(t.TempDir(), "tiles.zip")
-	if err := Zip(tilesDir, destPath); err != nil {
+	if err := Zip(t.Context(), tilesDir, destPath); err != nil {
 		t.Fatalf("Zip() error = %v", err)
 	}
 
@@ -87,7 +90,7 @@ func TestZipMissingSource(t *testing.T) {
 	t.Parallel()
 
 	destPath := filepath.Join(t.TempDir(), "tiles.zip")
-	if err := Zip(filepath.Join(t.TempDir(), "missing"), destPath); err == nil {
+	if err := Zip(t.Context(), filepath.Join(t.TempDir(), "missing"), destPath); err == nil {
 		t.Fatal("Zip() error = nil, want error for missing source directory")
 	}
 }
@@ -106,7 +109,62 @@ func TestZipRejectsEscapingSymlink(t *testing.T) {
 	}
 
 	destPath := filepath.Join(t.TempDir(), "tiles.zip")
-	if err := Zip(tilesDir, destPath); err == nil {
+	if err := Zip(t.Context(), tilesDir, destPath); err == nil {
 		t.Fatal("Zip() error = nil, want error for symlink escaping the tiles directory")
+	}
+
+	assertNoTempFile(t, destPath)
+}
+
+func TestZipKeepsPreviousArchiveOnFailure(t *testing.T) {
+	t.Parallel()
+
+	tilesDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tilesDir, "0.png"), []byte("tile"), 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	destPath := filepath.Join(t.TempDir(), "tiles.zip")
+
+	const previous = "previous archive"
+	if err := os.WriteFile(destPath, []byte(previous), 0o644); err != nil {
+		t.Fatalf("WriteFile() error = %v", err)
+	}
+
+	if err := Zip(ctx, tilesDir, destPath); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Zip() error = %v, want context.Canceled", err)
+	}
+
+	got, err := os.ReadFile(destPath)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+
+	if string(got) != previous {
+		t.Errorf("%s = %q, want the previous archive %q kept", destPath, got, previous)
+	}
+
+	assertNoTempFile(t, destPath)
+}
+
+func TestZipLeavesNoTempFile(t *testing.T) {
+	t.Parallel()
+
+	destPath := filepath.Join(t.TempDir(), "tiles.zip")
+	if err := Zip(t.Context(), t.TempDir(), destPath); err != nil {
+		t.Fatalf("Zip() error = %v", err)
+	}
+
+	assertNoTempFile(t, destPath)
+}
+
+func assertNoTempFile(t *testing.T, destPath string) {
+	t.Helper()
+
+	if _, err := os.Stat(destPath + tempSuffix); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Stat(%s) error = %v, want not-exist", destPath+tempSuffix, err)
 	}
 }

@@ -1,6 +1,8 @@
 package tilestore
 
 import (
+	"context"
+	"errors"
 	"image"
 	"maps"
 	"os"
@@ -45,7 +47,7 @@ func TestResize(t *testing.T) {
 			t.Fatalf("saving child tile: %v", err)
 		}
 
-		if err := Resize(base, parentZoom); err != nil {
+		if err := Resize(t.Context(), base, parentZoom); err != nil {
 			t.Fatalf("Resize() error = %v", err)
 		}
 
@@ -113,7 +115,7 @@ func TestResize(t *testing.T) {
 			}
 		}
 
-		if err := Resize(base, parentZoom); err != nil {
+		if err := Resize(t.Context(), base, parentZoom); err != nil {
 			t.Fatalf("Resize() error = %v", err)
 		}
 
@@ -151,7 +153,7 @@ func TestResize(t *testing.T) {
 			t.Fatalf("saving child tile: %v", err)
 		}
 
-		if err := Resize(base, childZoom-1); err != nil {
+		if err := Resize(t.Context(), base, childZoom-1); err != nil {
 			t.Fatalf("Resize() error = %v", err)
 		}
 
@@ -180,10 +182,36 @@ func TestResize(t *testing.T) {
 		t.Parallel()
 
 		base := t.TempDir()
-		if err := Resize(base, 5); err == nil {
+		if err := Resize(t.Context(), base, 5); err == nil {
 			t.Fatal("Resize() error = nil, want error when source zoom dir does not exist")
 		}
 	})
+}
+
+func TestResizeCancelled(t *testing.T) {
+	t.Parallel()
+
+	base := t.TempDir()
+
+	const childZoom, childX, childY = 10, 500, 300
+	if err := os.MkdirAll(TileDirPath(base, childZoom, childX), 0o755); err != nil {
+		t.Fatalf("mkdir child dir: %v", err)
+	}
+
+	if err := imaging.SavePNG(TilePath(base, childZoom, childX, childY), solidTile(255, 0, 0, 255)); err != nil {
+		t.Fatalf("saving child tile: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := Resize(ctx, base, childZoom-1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Resize() error = %v, want context.Canceled", err)
+	}
+
+	if p := TilePath(base, childZoom-1, childX/2, childY/2); imaging.FileExists(p) {
+		t.Errorf("expected no parent tile at %s", p)
+	}
 }
 
 func TestGroupByParent(t *testing.T) {
