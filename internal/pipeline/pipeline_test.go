@@ -16,6 +16,7 @@ import (
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/config"
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/generator"
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/imaging"
+	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/tilestore"
 	"github.com/Nils-witt/OSM_TileGenerator_GO/internal/workspace"
 )
 
@@ -69,6 +70,19 @@ func newProject(t *testing.T, cfg config.Project, imgSize int) workspace.Dir {
 	}
 
 	return dir
+}
+
+// writeFile creates path and its parent directories with placeholder content.
+func writeFile(t *testing.T, path string) {
+	t.Helper()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll() error = %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte("stale"), 0o644); err != nil {
+		t.Fatalf("WriteFile(%s) error = %v", path, err)
+	}
 }
 
 func countPNGs(t *testing.T, root string) int {
@@ -172,6 +186,64 @@ func TestRun(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("removes tiles from earlier runs", func(t *testing.T) {
+		t.Parallel()
+
+		dir := newProject(t, testProject(), 200)
+
+		// A tile far outside the overlay at a generated zoom, and a zoom
+		// level this run does not produce.
+		stale := []string{
+			tilestore.TilePath(dir.TilesDir(), 16, 1, 1),
+			tilestore.TilePath(dir.TilesDir(), 12, 1, 1),
+		}
+		for _, path := range stale {
+			writeFile(t, path)
+		}
+
+		if err := Run(t.Context(), Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger}); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+
+		for _, path := range stale {
+			if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("Stat(%s) error = %v, want the stale tile removed", path, err)
+			}
+		}
+
+		r, err := zip.OpenReader(dir.ZipPath())
+		if err != nil {
+			t.Fatalf("OpenReader() error = %v", err)
+		}
+		defer func() { _ = r.Close() }()
+
+		for _, f := range r.File {
+			if f.Name == "16/1/1.png" || strings.HasPrefix(f.Name, "12/") {
+				t.Errorf("zip contains stale entry %s", f.Name)
+			}
+		}
+	})
+
+	t.Run("keeps old tiles when image.png is missing", func(t *testing.T) {
+		t.Parallel()
+
+		dir := newProject(t, testProject(), 200)
+		if err := os.Remove(dir.ImagePath()); err != nil {
+			t.Fatalf("Remove() error = %v", err)
+		}
+
+		old := tilestore.TilePath(dir.TilesDir(), 16, 1, 1)
+		writeFile(t, old)
+
+		if err := Run(t.Context(), Options{Dir: dir, MinZoom: 14, MaxZoom: 16, Logger: discardLogger}); err == nil {
+			t.Fatal("Run() error = nil, want error for missing image.png")
+		}
+
+		if _, err := os.Stat(old); err != nil {
+			t.Errorf("Stat(%s) error = %v, want old tiles kept when Run fails early", old, err)
+		}
+	})
 
 	t.Run("fails without config.json", func(t *testing.T) {
 		t.Parallel()

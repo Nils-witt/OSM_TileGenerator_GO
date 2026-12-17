@@ -38,9 +38,14 @@ type Options struct {
 // writing anything if config.json does not pass config.Project.Validate; that
 // error wraps config.ErrInvalid.
 //
+// Once the config and image check out, Run deletes the tiles directory, so
+// tiles left by an earlier run with other markers or zoom levels never end
+// up in the new pyramid or archive.
+//
 // Cancelling ctx stops Run after the tiles in progress and the error wraps
-// ctx.Err(). Tiles written so far stay on disk, but tiles.zip is only
-// replaced by a complete archive, so a previous one is never left truncated.
+// ctx.Err(). The tiles directory then holds only part of the new pyramid,
+// but tiles.zip is only replaced by a complete archive, so a previous one is
+// never left truncated.
 func Run(ctx context.Context, opts Options) error {
 	logger := opts.Logger
 	if logger == nil {
@@ -65,13 +70,15 @@ func Run(ctx context.Context, opts Options) error {
 		return fmt.Errorf("%s: %w", opts.Dir.ConfigPath(), err)
 	}
 
-	if err := opts.Dir.Create(); err != nil {
-		return fmt.Errorf("creating directories: %w", err)
-	}
-
 	imgWidth, imgHeight, err := imaging.Dimensions(opts.Dir.ImagePath())
 	if err != nil {
 		return fmt.Errorf("reading image.png dimensions: %w", err)
+	}
+
+	logger.Info("removing old tiles", "dir", opts.Dir.TilesDir())
+
+	if err := opts.Dir.ResetTiles(); err != nil {
+		return fmt.Errorf("removing old tiles: %w", err)
 	}
 
 	markers := scaleMarkers(cfg.Coordinates, cfg.ImgScale, imgWidth, imgHeight)

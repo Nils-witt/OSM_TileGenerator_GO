@@ -28,13 +28,15 @@ func (d Dir) TilesDir() string { return filepath.Join(string(d), "tiles") }
 // ZipPath returns the path of the zipped tile pyramid.
 func (d Dir) ZipPath() string { return filepath.Join(string(d), "tiles.zip") }
 
-// Create makes the project and tiles directories. It is idempotent.
-func (d Dir) Create() error {
-	for _, dir := range []string{string(d), d.TilesDir()} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
+// ResetTiles deletes the tile pyramid, including tiles from earlier runs, and
+// leaves an empty tiles directory in its place. The project directory itself
+// is created if needed.
+//
+// If tiles is a symbolic link, only the link is removed, not what it points to.
+func (d Dir) ResetTiles() error {
+	if err := os.RemoveAll(d.TilesDir()); err != nil {
+		return err
 	}
 
-	return nil
+	return os.MkdirAll(d.TilesDir(), 0o755)
 }

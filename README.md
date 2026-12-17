@@ -61,9 +61,9 @@ per-marker and per-tile details, or `-log-level warn` for quiet runs.
 
 Ctrl-C (SIGINT) or SIGTERM stops a command cleanly:
 
-- `generate` finishes the tiles it is writing and exits with status 130. Tiles
-  already written stay in `tiles/`. `tiles.zip` is only replaced by a complete
-  archive, so an interrupted run keeps the previous one.
+- `generate` finishes the tiles it is writing and exits with status 130.
+  `tiles/` then holds only part of the new pyramid, but `tiles.zip` is only
+  replaced by a complete archive, so an interrupted run keeps the previous one.
 - `serve` stops accepting connections, gives open requests up to five seconds
   to finish, and exits with status 0.
 
@@ -113,8 +113,10 @@ The finished pyramid is also archived as `<config-dir>/tiles.zip`.
 Fully transparent tiles are not written, so the pyramid only covers the
 image's footprint.
 
-Tiles from an earlier run with other zoom levels or markers are not removed.
-Delete `<config-dir>/tiles` before regenerating if that matters.
+Each run starts by deleting `<config-dir>/tiles`, once `config.json` and
+`image.png` have been checked, so tiles from an earlier run with other
+markers or zoom levels never end up in the new pyramid or archive. Don't keep
+anything else in that folder.
 
 ### Using the tiles
 
